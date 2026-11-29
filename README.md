@@ -78,7 +78,7 @@ The board starts in a **game-selection lobby**: every player votes for a game (c
 
 When a round ends, the results screen carries a **what's-next vote**: "Play again" rematches the same game, "Play a different game" returns everyone to the lobby menu. Majority decides; ties go to the menu. Voter pips (player colors) show live on both the lobby cards and the results-screen buttons.
 
-During any game, a **Vote quit** button sits in the top-left of the board. Click to vote (click again to take it back); when everyone in the room has voted, the round ends and everyone returns to the lobby. Voter pips and a live count show next to the button.
+During any game, a **Vote quit** button sits in the top bar (left of the connection status). Click to vote (click again to take it back); when everyone in the room has voted, the round ends and everyone returns to the lobby. Voter pips and a live count show next to the button.
 
 **Adding a game** (server + client both have a registry):
 

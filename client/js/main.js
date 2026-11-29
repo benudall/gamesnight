@@ -131,8 +131,8 @@ function renderEndVote() {
   }
 }
 
-// In-game quit vote: a top-left overlay on the board (outside #game-view, so
-// game re-renders never wipe it). Unanimous vote sends everyone to the lobby.
+// In-game quit vote: a compact vote widget in the header (outside #game-view,
+// so game re-renders never wipe it). Unanimous vote sends everyone to the lobby.
 function renderQuitVote() {
   if (!quitVotesState || !activeGame) {
     quitVoteBar.classList.add('hidden');
