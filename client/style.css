@@ -141,6 +141,11 @@ button:hover { filter: brightness(1.08); }
 #players-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 #players-list li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .player-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.player-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-ping {
+  flex: none; font-size: 11px; color: #5b6474;
+  font-variant-numeric: tabular-nums;
+}
 
 #chat-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #chat-log { flex: 1; overflow-y: auto; min-height: 0; padding-right: 4px; }

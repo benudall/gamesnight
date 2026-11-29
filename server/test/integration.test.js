@@ -173,6 +173,39 @@ test('chat rate limit: 5 per 10s, excess dropped with warn', async () => {
   }
 });
 
+test('pings broadcast includes measured RTT for every player', async () => {
+  const s = await startServer({ port: 0, log: false, pingIntervalMs: 50, pingBroadcastMs: 120 });
+  const url = `ws://127.0.0.1:${s.server.address().port}`;
+  try {
+    const a = connect(url);
+    await a.open;
+    a.ws.send(JSON.stringify({ t: 'hello', name: 'Ann' }));
+    const wA = await waitFor(a.messages, (m) => m.t === 'welcome');
+
+    const b = connect(url);
+    await b.open;
+    b.ws.send(JSON.stringify({ t: 'hello', name: 'Bob' }));
+    const wB = await waitFor(b.messages, (m) => m.t === 'welcome');
+    const joinA = await waitFor(a.messages, (m) => m.t === 'join' && m.player.name === 'Bob');
+
+    // measured RTTs arrive for both players once heartbeat has run
+    const pingsA = await waitFor(
+      a.messages,
+      (m) => m.t === 'pings' && Number.isFinite(m.pings[wA.you]) && Number.isFinite(m.pings[joinA.player.id]),
+      3000,
+    );
+    assert.ok(pingsA.pings[wA.you] >= 0);
+    assert.ok(pingsA.pings[joinA.player.id] >= 0);
+
+    // every player id in the roster appears in the pings map
+    const ids = new Set(wA.players.map((p) => p.id));
+    ids.add(joinA.player.id);
+    for (const id of ids) assert.ok(Object.hasOwn(pingsA.pings, id));
+  } finally {
+    await shutdown(s);
+  }
+});
+
 test('rename and color change broadcast updates; taken color rejected', async () => {
   const s = await startServer({ port: 0, log: false });
   const url = `ws://127.0.0.1:${s.server.address().port}`;

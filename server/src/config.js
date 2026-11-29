@@ -34,6 +34,7 @@ export function loadConfig(env = process.env, configFile = CONFIG_FILE) {
     chatHistoryLimit: 50,
     maxFrameBytes: 1024,
     pingIntervalMs: 30000,
+    pingBroadcastMs: 5000,
     helloTimeoutMs: 5000,
     serveClient: file.serveClient === true,
     allowedOrigin: typeof file.allowedOrigin === 'string' ? file.allowedOrigin.trim() : '',
@@ -45,6 +46,7 @@ export function loadConfig(env = process.env, configFile = CONFIG_FILE) {
   cfg.publicIp = env.PUBLIC_IP || cfg.publicIp;
   cfg.maxPlayers = intVal(env.MAX_PLAYERS, cfg.maxPlayers);
   cfg.pingIntervalMs = intVal(env.PING_INTERVAL_MS, cfg.pingIntervalMs);
+  cfg.pingBroadcastMs = intVal(env.PING_BROADCAST_MS, cfg.pingBroadcastMs);
   cfg.helloTimeoutMs = intVal(env.HELLO_TIMEOUT_MS, cfg.helloTimeoutMs);
   if (env.SERVE_CLIENT === '1') cfg.serveClient = true;
 

@@ -70,6 +70,15 @@ function serveStatic(req, res) {
   });
 }
 
+// Latest measured RTT per player id (ms), null when not yet measured.
+function pingsSnapshot(room) {
+  const pings = {};
+  for (const p of room.players.values()) {
+    pings[p.id] = Number.isFinite(p.ws.rtt) ? p.ws.rtt : null;
+  }
+  return pings;
+}
+
 export async function startServer(overrides = {}) {
   if (overrides.log === false) logEnabled = false;
   const cfg = { ...config, ...overrides };
@@ -99,7 +108,10 @@ export async function startServer(overrides = {}) {
     }
 
     ws.isAlive = true;
-    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('pong', () => {
+      ws.isAlive = true;
+      if (ws.pingSentAt) ws.rtt = Date.now() - ws.pingSentAt; // measured RTT for the ping display
+    });
     ws.on('error', () => {});
 
     let player = null;
@@ -137,6 +149,7 @@ export async function startServer(overrides = {}) {
         clearTimeout(helloTimer);
         player = room.add(name, ws);
         ws.send(JSON.stringify({ t: 'welcome', you: player.id, players: room.roster(), chat: room.chat }));
+        ws.send(JSON.stringify({ t: 'pings', pings: pingsSnapshot(room) }));
         room.broadcast({ t: 'join', player: room.publicPlayer(player) }, { except: ws });
         room.broadcast({ t: 'system', text: `${player.name} joined` }, { except: ws });
         log(`join: ${player.name} (${player.id}) — ${room.count} online`);
@@ -201,7 +214,7 @@ export async function startServer(overrides = {}) {
     });
   });
 
-  // Heartbeat: drop dead connections.
+  // Heartbeat: drop dead connections. Pong RTT doubles as the ping stat.
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (ws.isAlive === false) {
@@ -209,10 +222,20 @@ export async function startServer(overrides = {}) {
         continue;
       }
       ws.isAlive = false;
+      ws.pingSentAt = Date.now();
       ws.ping();
     }
   }, cfg.pingIntervalMs);
-  wss.on('close', () => clearInterval(heartbeat));
+
+  // Periodic ping broadcast for the players-list latency display.
+  const pingBroadcast = setInterval(() => {
+    if (room.count === 0) return;
+    room.broadcast({ t: 'pings', pings: pingsSnapshot(room) });
+  }, cfg.pingBroadcastMs);
+  wss.on('close', () => {
+    clearInterval(heartbeat);
+    clearInterval(pingBroadcast);
+  });
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);

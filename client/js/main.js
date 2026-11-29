@@ -17,6 +17,7 @@ const playerCount = $('player-count');
 const board = $('board');
 
 const players = new Map(); // id -> { id, name, color }
+const pings = new Map(); // id -> measured RTT in ms (from server 'pings' broadcasts)
 let selfId = null;
 let roomCode = '';
 
@@ -187,6 +188,7 @@ function showGame() {
 
 function resetSession() {
   players.clear();
+  pings.clear();
   selfId = null;
   setSettingsOpen(false);
   renderRoster();
@@ -233,6 +235,11 @@ function onMessage(msg) {
       renderRoster();
       cursors.update(p.id, p.name, p.color);
       if (settingsOpen()) renderColorSwatches();
+      break;
+    }
+    case 'pings': {
+      for (const [id, ms] of Object.entries(msg.pings || {})) pings.set(id, ms);
+      renderRoster();
       break;
     }
     case 'cursors':
@@ -284,8 +291,14 @@ function renderRoster() {
     dot.className = 'player-dot';
     dot.style.background = p.color;
     const name = document.createElement('span');
+    name.className = 'player-name';
     name.textContent = p.name + (p.id === selfId ? ' (you)' : '');
-    li.append(dot, name);
+    const ping = document.createElement('span');
+    ping.className = 'player-ping';
+    const rtt = pings.get(p.id);
+    ping.textContent = Number.isFinite(rtt) ? `${rtt} ms` : '—';
+    ping.title = 'Ping';
+    li.append(dot, name, ping);
     playersList.appendChild(li);
   }
   playerCount.textContent = players.size ? `(${players.size})` : '';
