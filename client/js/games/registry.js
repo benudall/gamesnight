@@ -2,8 +2,10 @@
 // server/src/games/registry.js, which is the source of truth for the lobby list.
 import { HangmanUi } from './hangman.js';
 import { BlackjackUi } from './blackjack.js';
+import { PokerUi } from './poker.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
   blackjack: BlackjackUi,
+  poker: PokerUi,
 };

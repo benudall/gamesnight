@@ -224,6 +224,11 @@ export async function startServer(overrides = {}) {
           games.voteEnd(player, msg.choice);
           break;
         }
+        case 'voteQuit': {
+          if (!profileWindow.tryTake(Date.now())) return;
+          games.voteQuit(player);
+          break;
+        }
         case 'gameAction': {
           if (!gameBucket.tryTake(Date.now())) return;
           games.action(player, msg);

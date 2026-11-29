@@ -632,3 +632,112 @@ test('identity: parked lobby vote follows the client across a rename', async () 
     await shutdown(s);
   }
 });
+
+// Poll the LATEST quitVotes message (they accumulate: gameStart broadcasts an
+// empty one, so first-match helpers would hit stale states).
+async function waitForQuitVotes(cl, pred, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const v = lastOf(cl.messages, (m) => m.t === 'quitVotes')?.votes ?? null;
+    if (v && pred(v)) return v;
+    if (Date.now() > deadline) throw new Error('waitForQuitVotes: timeout');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test('quit vote: unanimous quit aborts the round back to the lobby', async () => {
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
+  const url = `ws://127.0.0.1:${s.server.address().port}`;
+  try {
+    const a = await join(url, 'Ann');
+    const b = await join(url, 'Bob');
+    const c = await join(url, 'Cara');
+    const clients = [a, b, c];
+    await startHangman(url, clients);
+
+    // gameStart is followed by an empty quitVotes broadcast (button shows 0/N)
+    assert.deepEqual(await waitForQuitVotes(a, () => true), {});
+
+    // One of three votes: broadcast, but not unanimous — the round stays on.
+    const aId = choice(a);
+    send(a.ws, { t: 'voteQuit' });
+    assert.deepEqual(await waitForQuitVotes(b, (v) => v[aId]), { [aId]: true });
+
+    // Voting again takes the vote back.
+    send(a.ws, { t: 'voteQuit' });
+    assert.deepEqual(await waitForQuitVotes(b, (v) => Object.keys(v).length === 0), {});
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(a.messages.filter((m) => m.t === 'gameOver').length, 0, 'no abort without unanimity');
+
+    // Two of three is still not enough.
+    send(a.ws, { t: 'voteQuit' });
+    await waitForQuitVotes(c, (v) => v[aId]);
+    send(b.ws, { t: 'voteQuit' });
+    await waitForQuitVotes(c, (v) => v[choice(b)]);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(a.messages.filter((m) => m.t === 'gameOver').length, 0, 'no abort on 2 of 3');
+
+    // The last vote completes unanimity → abort to lobby.
+    send(c.ws, { t: 'voteQuit' });
+    for (const cl of clients) {
+      await waitFor(cl.messages, (m) => m.t === 'gameOver' && m.aborted === true);
+      const lobby = await waitFor(cl.messages, (m) => m.t === 'lobby');
+      assert.deepEqual(lobby.votes, {}, 'lobby votes cleared after abort');
+    }
+    await waitFor(a.messages, (m) => m.t === 'system' && /Quit vote passed/.test(m.text));
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('quit vote: unanimity required; leaver vote dropped; late joiner sees state', async () => {
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
+  const url = `ws://127.0.0.1:${s.server.address().port}`;
+  try {
+    const a = await join(url, 'Ann');
+    const b = await join(url, 'Bob');
+    const c = await join(url, 'Cara');
+    await startHangman(url, [a, b, c]);
+
+    // The word master must stay (hangman aborts when they leave): drop a guesser.
+    const masterId = lastView(a.messages).master;
+    const guessers = [a, b, c].filter((cl) => choice(cl) !== masterId);
+    const leaver = guessers[0];
+    const stayers = [a, b, c].filter((cl) => cl !== leaver);
+
+    // A guesser votes (1 of 3 — no majority), then leaves: the vote is dropped.
+    // (The watcher must be a stayer — the leaver's socket goes quiet.)
+    const leaverId = choice(leaver);
+    const watcher = stayers[0];
+    send(leaver.ws, { t: 'voteQuit' });
+    await waitForQuitVotes(watcher, (v) => v[leaverId]);
+    const closed = new Promise((r) => leaver.ws.on('close', r));
+    leaver.ws.close();
+    await closed;
+    assert.deepEqual(await waitForQuitVotes(watcher, (v) => Object.keys(v).length === 0), {});
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(watcher.messages.filter((m) => m.t === 'gameOver').length, 0, 'leaver vote dropped, no abort');
+
+    // A late joiner receives the live (empty) quit vote state…
+    const d = await join(url, 'Dana');
+    assert.deepEqual(await waitForQuitVotes(d, () => true), {});
+
+    // …and with three players in the room, two votes are not unanimous…
+    send(stayers[0].ws, { t: 'voteQuit' });
+    await waitForQuitVotes(d, (v) => Object.keys(v).length === 1);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(watcher.messages.filter((m) => m.t === 'gameOver').length, 0, 'one vote is not enough');
+    send(stayers[1].ws, { t: 'voteQuit' });
+    await waitForQuitVotes(d, (v) => Object.keys(v).length === 2);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(watcher.messages.filter((m) => m.t === 'gameOver').length, 0, 'two of three is not enough');
+
+    // …but when the last player also votes, unanimity aborts the round for everyone.
+    send(d.ws, { t: 'voteQuit' });
+    for (const cl of [...stayers, d]) {
+      await waitFor(cl.messages, (m) => m.t === 'gameOver' && m.aborted === true);
+    }
+  } finally {
+    await shutdown(s);
+  }
+});

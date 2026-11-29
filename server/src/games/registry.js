@@ -3,8 +3,9 @@
 // then listing it here. gameMetas() feeds the client's lobby menu.
 import * as hangman from './hangman.js';
 import * as blackjack from './blackjack.js';
+import * as poker from './poker.js';
 
-const modules = [hangman, blackjack];
+const modules = [hangman, blackjack, poker];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 

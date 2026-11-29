@@ -74,13 +74,19 @@ The board starts in a **game-selection lobby**: every player votes for a game (c
 
 **Blackjack** — everyone plays their own hand against the dealer with chips. On launch a table-settings page lets any player configure starting chips, bet limits, decks, the dealer rule, the blackjack payout, round count and a per-turn timer; the first deal starts once everyone is ready. Bet, hit, stand, double and split (split aces get one card each); the dealer peeks for blackjack, and most chips after the final round wins. Late joiners slide in at the next round, AFK players auto-stand when their timer runs out, and the results screen votes on what's next.
 
+**Texas Hold 'em** — proper no-limit-style hold 'em with chips. The same style of settings page configures starting chips, the small/big blind, blind escalation (blinds double every N hands), the hand limit (or play until one player remains) and the turn timer. Hole cards are private — each player's view contains only their own cards until a showdown reveals them. Rotating dealer button (heads-up: the button is the small blind), automatic blind posting, check/call/bet/raise with min-raise tracking, side pots for all-ins, odd chips to the first winner left of the button; the dealer button, SB/BB and ALL-IN badges render on each seat. Leaving mid-hand folds your cards; joiners seat up at the next hand. Bust and you're out — last stack standing (or the biggest after the final hand) wins.
+
 When a round ends, the results screen carries a **what's-next vote**: "Play again" rematches the same game, "Play a different game" returns everyone to the lobby menu. Majority decides; ties go to the menu. Voter pips (player colors) show live on both the lobby cards and the results-screen buttons.
+
+During any game, a **Vote quit** button sits in the top-left of the board. Click to vote (click again to take it back); when everyone in the room has voted, the round ends and everyone returns to the lobby. Voter pips and a live count show next to the button.
 
 **Adding a game** (server + client both have a registry):
 
 1. `server/src/games/<id>.js` — export `meta` ({ id, name, desc, minPlayers, maxPlayers }) and `create(ctx)` returning a session (`start`, `action`, `view(playerId)`, `playerJoined`, `playerLeft`). See `hangman.js` for the reference implementation. The session owns per-player views: each player gets their own `view(id)` payload, so private info (a secret word, a hand of cards) simply isn't included in other players' views.
 2. Register it in `server/src/games/registry.js`.
-3. `client/js/games/<id>.js` — export a UI class with `render(state)` / `destroy()`; register in `client/js/games/registry.js`. Reusable UI pieces (DOM helper, letter grid, word tiles) live in `client/js/games/shared.js`.
+3. `client/js/games/<id>.js` — export a UI class extending `TableUi` (from `client/js/games/shared.js`) with a `build(state)` method; register in `client/js/games/registry.js`. Reusable pieces live in `client/js/games/shared.js`: the DOM helper, letter grid and word tiles for hangman, plus the table-game toolkit shared by blackjack and poker — playing-card rendering, the settings screen (grid of controls + ready gate), the standings list, result badges and the `TableUi` base class (settings-input parking + timer badge).
+
+Server-side, `server/src/games/shared.js` holds the pieces the table games share: deck building/shuffling, settings clamping, the ready gate, the phase-safe game timer and the end-of-game standings computation. Card rendering and hand evaluation are game-specific (blackjack totals vs poker's 7-card evaluator) and stay in each game's file.
 
 Turn indicator and role badges in the player list are driven by the game state's `turn` / `master` fields — games get them for free.
 

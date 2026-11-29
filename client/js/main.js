@@ -22,14 +22,16 @@ const cursorLayer = $('cursor-layer');
 const lobbyView = $('lobby-view');
 const gameView = $('game-view');
 const endVoteBar = $('end-vote');
+const quitVoteBar = $('quit-vote');
 
 const players = new Map(); // id -> { id, name, color }
 const pings = new Map(); // id -> measured RTT in ms (from server 'pings' broadcasts)
 let selfId = null;
 let roomCode = '';
 let lobbyState = null; // last `lobby` message: { games, votes }
-let activeGame = null; // { id, ui } while a game session is on screen
+let activeGame = null; // { id, api, ui } while a game session is on screen
 let endedState = null; // last `ended` message: { game, votes } — results-screen vote
+let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
 let gameMeta = { turn: null, master: null }; // drives roster badges
 
 // Duplicated from server/src/room.js on purpose (no build step). Keep in sync.
@@ -129,10 +131,37 @@ function renderEndVote() {
   }
 }
 
+// In-game quit vote: a top-left overlay on the board (outside #game-view, so
+// game re-renders never wipe it). Unanimous vote sends everyone to the lobby.
+function renderQuitVote() {
+  if (!quitVotesState || !activeGame) {
+    quitVoteBar.classList.add('hidden');
+    quitVoteBar.textContent = '';
+    return;
+  }
+  quitVoteBar.textContent = '';
+  quitVoteBar.classList.remove('hidden');
+  const voted = Object.keys(quitVotesState);
+  const iVoted = voted.includes(selfId);
+  const btn = el('button', 'quit-btn' + (iVoted ? ' selected' : ''),
+    iVoted ? '✓ Voted to quit' : 'Vote quit');
+  btn.type = 'button';
+  btn.title = 'When everyone votes quit, the game ends and returns to the lobby';
+  btn.addEventListener('click', () => net.send({ t: 'voteQuit' }));
+  const lookups = { colorOf: (id) => players.get(id)?.color, nameOf: (id) => players.get(id)?.name };
+  quitVoteBar.append(
+    btn,
+    pipsRow(voted, lookups),
+    el('div', 'quit-status', `${voted.length}/${players.size} voted`),
+  );
+}
+
 function destroyGame() {
   if (activeGame?.ui?.destroy) activeGame.ui.destroy();
   activeGame = null;
   endedState = null;
+  quitVotesState = null;
+  renderQuitVote();
   lobbyState = null; // stale vote pips must not outlive the round
   endVoteBar.classList.add('hidden');
   endVoteBar.textContent = '';
@@ -476,6 +505,10 @@ function onMessage(msg) {
       if (activeGame?.ui) activeGame.ui.render(state);
       break;
     }
+    case 'quitVotes':
+      quitVotesState = msg.votes || {};
+      renderQuitVote();
+      break;
     case 'gameOver': {
       if (msg.aborted) {
         destroyGame();
@@ -488,6 +521,8 @@ function onMessage(msg) {
     }
     case 'ended':
       endedState = msg;
+      quitVotesState = null; // round over — the end-vote bar takes over
+      renderQuitVote();
       renderEndVote();
       break;
     case 'warn':

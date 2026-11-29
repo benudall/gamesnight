@@ -22,6 +22,7 @@ export class GameManager {
     this.phase = 'lobby'; // lobby | game | ended
     this.votes = new Map(); // playerId -> gameId (lobby)
     this.endVotes = new Map(); // playerId -> 'again' | 'different' (results screen)
+    this.quitVotes = new Map(); // playerId -> true (in-game quit vote)
     // Votes of players who dropped while the phase was live, keyed by the
     // player's persistent client id (falls back to the name for clients that
     // don't send one). The room reattaches a returning client to its old
@@ -68,6 +69,7 @@ export class GameManager {
     } else if (this.session) {
       this.session.playerJoined(player);
       this.sendViews();
+      player.ws.send(JSON.stringify(this.quitVotesMsg())); // reconnects see the live quit vote
     }
   }
 
@@ -91,6 +93,11 @@ export class GameManager {
       this.maybeResolveEnd();
     } else if (this.session) {
       this.session.playerLeft(player.id);
+      if (this.quitVotes.has(player.id)) {
+        this.quitVotes.delete(player.id);
+        this.broadcastQuitVotes();
+        this.maybeResolveQuit(); // the leaver's vote no longer blocks unanimity
+      }
       if (this.phase === 'game' && this.session) this.sendViews();
     }
   }
@@ -123,6 +130,7 @@ export class GameManager {
     this.phase = 'game';
     this.votes.clear();
     this.endVotes.clear();
+    this.quitVotes.clear();
     this.leftVotes.clear();
     this.leftEndVotes.clear();
     this.lastGameId = gameId;
@@ -141,6 +149,34 @@ export class GameManager {
     });
     // start() delivers the initial per-player views itself.
     this.session.start();
+    this.broadcastQuitVotes(); // clients show the quit button with zero votes
+  }
+
+  // In-game quit vote: when EVERY player currently in the room has voted,
+  // the round ends and the whole room returns to the lobby (same unanimous
+  // rule as the lobby's game vote). Clicking again takes the vote back. Lives
+  // on the manager (not the session) so every game gets it for free.
+  voteQuit(player) {
+    if (this.phase !== 'game' || !this.session) return;
+    if (this.quitVotes.has(player.id)) this.quitVotes.delete(player.id);
+    else this.quitVotes.set(player.id, true);
+    this.broadcastQuitVotes();
+    this.maybeResolveQuit();
+  }
+
+  quitVotesMsg() {
+    return { t: 'quitVotes', votes: Object.fromEntries(this.quitVotes) };
+  }
+
+  broadcastQuitVotes() {
+    this.room.broadcast(this.quitVotesMsg());
+  }
+
+  maybeResolveQuit() {
+    if (this.phase !== 'game' || !this.session) return;
+    if (this.room.count > 0 && this.quitVotes.size >= this.room.count) {
+      this.abortGame('Quit vote passed — back to the lobby.');
+    }
   }
 
   // Game-specific message from a player, forwarded to the active session.
@@ -168,6 +204,7 @@ export class GameManager {
     this.session = null;
     this.phase = 'ended';
     this.endVotes.clear();
+    this.quitVotes.clear();
     this.leftEndVotes.clear();
     this.room.broadcast({ t: 'gameOver', aborted: false });
     this.broadcastEnded();
@@ -207,6 +244,7 @@ export class GameManager {
   toLobby() {
     this.phase = 'lobby';
     this.endVotes.clear();
+    this.quitVotes.clear();
     this.leftVotes.clear();
     this.leftEndVotes.clear();
     this.lastGameId = null;
@@ -221,6 +259,7 @@ export class GameManager {
     this.phase = 'lobby';
     this.votes.clear();
     this.endVotes.clear();
+    this.quitVotes.clear();
     this.leftVotes.clear();
     this.leftEndVotes.clear();
     if (text) this.room.broadcast({ t: 'system', text });

@@ -15,6 +15,9 @@
 // Tests can inject a fixed shoe via `create(ctx)` with `ctx.shoe` (array of
 // card codes, dealt as-is) and `ctx.rng` (shuffle source) — the manager never
 // sets either, so live games are fully random.
+import {
+  clampInt, buildDeck, shuffle, GameTimer, ReadyGate, computeStandings, intermissionMs,
+} from './shared.js';
 
 export const meta = {
   id: 'blackjack',
@@ -23,10 +26,6 @@ export const meta = {
   minPlayers: 1,
   maxPlayers: 12,
 };
-
-const SUITS = ['S', 'H', 'D', 'C'];
-const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-const ROUND_END_MS = 7000; // results intermission between rounds
 
 export const DEFAULT_SETTINGS = {
   startingChips: 500, // chips every player starts (and late joiners) with
@@ -37,11 +36,6 @@ export const DEFAULT_SETTINGS = {
   blackjackPays: '3:2', // or '6:5'
   rounds: 10,
   turnSeconds: 30, // per-decision timer; 0 = off
-};
-
-const clampInt = (v, lo, hi, fallback) => {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 };
 
 // Validate a partial settings patch (never trust the client); only sane fields
@@ -70,20 +64,6 @@ export function clampSettings(patch, prev = DEFAULT_SETTINGS) {
 }
 
 // ---------- cards ----------
-
-function buildShoe(decks) {
-  const cards = [];
-  for (let d = 0; d < decks; d++) for (const s of SUITS) for (const r of RANKS) cards.push(r + s);
-  return cards;
-}
-
-function shuffle(cards, rng) {
-  for (let i = cards.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [cards[i], cards[j]] = [cards[j], cards[i]];
-  }
-  return cards;
-}
 
 // '10H' → 10, 'AS' → 11, 'KD' → 10, '7C' → 7
 export function cardValue(code) {
@@ -116,7 +96,7 @@ class Blackjack {
     this.ctx = ctx;
     this.phase = 'settings'; // settings | bet | play | dealer | roundEnd | over
     this.settings = { ...DEFAULT_SETTINGS };
-    this.ready = new Map(); // playerId -> true (settings phase)
+    this.readyGate = new ReadyGate();
     this.chips = new Map(); // playerId -> chip stack; persists across rounds
     this.seats = []; // this round: { id, chips, bet, hands, results, out }
     this.round = 0;
@@ -127,8 +107,7 @@ class Blackjack {
     this.turn = null; // player id whose decision it is (drives roster badge)
     this.turnHand = null; // index of the active hand within that player's hands
     this.cursor = -1; // index into the flattened hand list
-    this.deadline = 0; // epoch ms of the current phase's timer (0 = none)
-    this.timer = null;
+    this.timer = new GameTimer();
     this.standings = null;
     this.winners = [];
   }
@@ -163,15 +142,9 @@ class Blackjack {
 
   actionReady(player) {
     if (this.phase !== 'settings') return false;
-    if (this.ready.get(player.id)) this.ready.delete(player.id);
-    else this.ready.set(player.id, true);
-    if (this.allReady()) this.startRound();
+    this.readyGate.toggle(player.id);
+    if (this.readyGate.allReady(this.ctx.players().map((p) => p.id))) this.startRound();
     return true;
-  }
-
-  allReady() {
-    const ids = this.ctx.players().map((p) => p.id);
-    return ids.length > 0 && ids.every((id) => this.ready.get(id));
   }
 
   // ---------- rounds ----------
@@ -198,6 +171,12 @@ class Blackjack {
     }
     this.phase = 'bet';
     this.armDeadline(this.decisionMs(), () => this.betExpired());
+  }
+
+  // Arm the game timer against the current phase (a stale timer is a no-op).
+  armDeadline(ms, fn) {
+    const phase = this.phase;
+    this.timer.arm(ms, () => this.phase === phase, fn);
   }
 
   everyBetPlaced() {
@@ -233,7 +212,7 @@ class Blackjack {
   }
 
   deal() {
-    this.clearTimer();
+    this.timer.clear();
     const betting = this.seats.filter((s) => !s.out && s.bet > 0);
     if (betting.length === 0) {
       // Nobody played this round — straight to the results intermission.
@@ -418,13 +397,7 @@ class Blackjack {
     this.turn = null;
     this.turnHand = null;
     this.cursor = -1;
-    this.armDeadline(this.roundEndMs(), () => this.afterRound());
-  }
-
-  roundEndMs() {
-    const t = this.settings.turnSeconds;
-    if (t <= 0) return ROUND_END_MS;
-    return Math.max(2500, Math.min(ROUND_END_MS, t * 1000));
+    this.armDeadline(intermissionMs(this.settings.turnSeconds), () => this.afterRound());
   }
 
   afterRound() {
@@ -436,16 +409,9 @@ class Blackjack {
   }
 
   finishGame() {
-    this.clearTimer();
-    const entries = this.ctx.players().map((p) => ({ id: p.id, chips: this.chips.get(p.id) ?? 0 }));
-    entries.sort((a, b) => b.chips - a.chips);
-    let place = 0;
-    entries.forEach((e, i) => {
-      if (i === 0 || e.chips < entries[i - 1].chips) place = i + 1;
-      e.place = place;
-    });
-    const top = entries.length ? entries[0].chips : 0;
-    this.winners = top > 0 ? entries.filter((e) => e.chips === top).map((e) => e.id) : [];
+    this.timer.clear();
+    const { entries, winners } = computeStandings(this.ctx.players(), (id) => this.chips.get(id));
+    this.winners = winners;
     this.standings = entries;
     this.phase = 'over';
     this.ctx.sendViews(); // final views first…
@@ -459,26 +425,6 @@ class Blackjack {
     return t > 0 ? t * 1000 : 0;
   }
 
-  armDeadline(ms, fn) {
-    this.clearTimer();
-    if (ms <= 0) {
-      this.deadline = 0;
-      return;
-    }
-    this.deadline = Date.now() + ms;
-    const phase = this.phase;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      if (this.phase === phase) fn();
-    }, ms);
-    this.timer.unref?.(); // never hold the process open for a game timer
-  }
-
-  clearTimer() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
-
   // Timer chains must not outlive the table: once the room empties the
   // session is dead (the manager has dropped it) and timers just stop.
   roomEmpty() {
@@ -488,7 +434,7 @@ class Blackjack {
   // ---------- shoe ----------
 
   newShoe() {
-    this.shoe = shuffle(buildShoe(this.settings.decks), this.rng);
+    this.shoe = shuffle(buildDeck(this.settings.decks), this.rng);
   }
 
   draw() {
@@ -500,7 +446,7 @@ class Blackjack {
 
   playerJoined(player) {
     if (this.phase === 'settings') {
-      this.ready.delete(player.id); // newcomers must ready up themselves
+      this.readyGate.drop(player.id); // newcomers must ready up themselves
       return;
     }
     if (this.phase === 'over') return;
@@ -521,8 +467,8 @@ class Blackjack {
       return this.ctx.abort('Blackjack cancelled — everyone left.');
     }
     if (this.phase === 'settings') {
-      this.ready.delete(id);
-      if (this.allReady()) {
+      this.readyGate.drop(id);
+      if (this.readyGate.allReady(this.ctx.players().map((p) => p.id))) {
         this.startRound();
         this.ctx.sendViews();
       }
@@ -559,7 +505,7 @@ class Blackjack {
       turnHand: this.phase === 'play' ? this.turnHand : null,
     };
     if (this.phase === 'settings') {
-      return { ...base, ready: Object.fromEntries(this.ready), players: this.ctx.players().length };
+      return { ...base, ready: this.readyGate.toObject(), players: this.ctx.players().length };
     }
     if (this.phase === 'over') {
       return { ...base, standings: this.standings, winners: this.winners };
@@ -599,7 +545,7 @@ class Blackjack {
         .filter((pid) => !seatIds.has(pid))
         .map((pid) => ({ id: pid, out: (this.chips.get(pid) ?? 0) <= 0 })),
       seated: seatIds.has(id),
-      deadline: this.deadline || undefined,
+      deadline: this.timer.deadline || undefined,
     };
   }
 }
