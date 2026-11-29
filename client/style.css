@@ -68,11 +68,46 @@ button:hover { filter: brightness(1.08); }
 .dot.ok { background: #2ecc71; }
 .dot.warn { background: #f4b400; }
 .dot.bad { background: var(--danger); }
-#leave-btn {
-  width: auto; margin: 0 0 0 auto; padding: 7px 14px; font-size: 13px;
+#settings-btn {
+  width: auto; margin: 0 0 0 auto; padding: 7px 10px; font-size: 13px;
   background: transparent; color: var(--muted); border: 1px solid var(--line);
+  display: flex; align-items: center;
 }
-#leave-btn:hover { color: var(--text); border-color: #3a4256; }
+#settings-btn:hover, #settings-btn[aria-expanded="true"] { color: var(--text); border-color: #3a4256; }
+#settings-btn svg { display: block; }
+
+#settings-pop {
+  position: fixed; top: 60px; right: 12px; width: 280px; z-index: 30;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  transform-origin: top right; animation: pop-in 0.14s ease-out;
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+#settings-pop h2 {
+  margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+#settings-pop label { margin: 13px 0 5px; }
+#settings-code { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+#settings-code:focus { border-color: #2a3040; box-shadow: none; }
+#settings-name-row { display: flex; gap: 8px; }
+#settings-name-row input { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; font-size: 14px; }
+#settings-name-save { width: auto; margin: 0; padding: 8px 14px; font-size: 13px; }
+#settings-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.swatch {
+  width: 100%; aspect-ratio: 1; margin: 0; padding: 0; border-radius: 8px;
+  border: 2px solid transparent; cursor: pointer;
+}
+.swatch:hover { filter: brightness(1.15); }
+.swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
+.swatch:disabled { opacity: 0.22; cursor: default; filter: grayscale(0.6); }
+#leave-btn {
+  width: 100%; margin: 16px 0 0; padding: 9px; font-size: 13.5px;
+  background: transparent; color: var(--danger); border: 1px solid rgba(255, 107, 107, 0.35);
+}
+#leave-btn:hover { background: rgba(255, 107, 107, 0.1); border-color: var(--danger); }
 
 #layout { display: grid; grid-template-columns: 1fr 330px; min-height: 0; }
 #board {

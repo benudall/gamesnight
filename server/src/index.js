@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { config, codePort } from './config.js';
-import { Room } from './room.js';
+import { Room, PALETTE } from './room.js';
 import { sanitizeName, sanitizeChat, clampCoord, TokenBucket, SlidingWindow } from './protocol.js';
 import { encodeInvite } from './invite.js';
 import { detectPublicIp, lanIp } from './net-info.js';
@@ -105,6 +105,7 @@ export async function startServer(overrides = {}) {
     let player = null;
     const cursorBucket = new TokenBucket(40, 40, Date.now());
     const chatWindow = new SlidingWindow(5, 10_000);
+    const profileWindow = new SlidingWindow(10, 10_000); // renames + color changes
     const helloTimer = setTimeout(() => {
       if (!player) ws.close(1008, 'Hello timeout');
     }, cfg.helloTimeoutMs);
@@ -161,6 +162,28 @@ export async function startServer(overrides = {}) {
           const entry = { id: player.id, name: player.name, text, ts: Date.now() };
           room.addChat(entry);
           room.broadcast({ t: 'chat', ...entry });
+          break;
+        }
+        case 'rename': {
+          if (!profileWindow.tryTake(Date.now())) return;
+          const name = sanitizeName(msg.name);
+          if (!name || name === player.name) return;
+          player.name = name;
+          room.broadcast({ t: 'update', player: room.publicPlayer(player) });
+          log(`rename: ${player.id} → ${name}`);
+          break;
+        }
+        case 'color': {
+          if (!profileWindow.tryTake(Date.now())) return;
+          const color = msg.color;
+          if (typeof color !== 'string' || !PALETTE.includes(color)) return;
+          const taken = [...room.players.values()].some((p) => p !== player && p.color === color);
+          if (taken) {
+            ws.send(JSON.stringify({ t: 'warn', message: 'That color is already taken.' }));
+            return;
+          }
+          player.color = color;
+          room.broadcast({ t: 'update', player: room.publicPlayer(player) });
           break;
         }
         default:

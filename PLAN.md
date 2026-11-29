@@ -103,6 +103,8 @@ JSON, one object per frame. Message type in `t`.
 | `hello` | `{ name }` | first message; must arrive within 5s of connect or socket is dropped |
 | `cursor` | `{ x, y }` | normalized 0..1 coordinates (resolution-independent); client throttles to ~20 Hz and only sends on change |
 | `chat` | `{ text }` | ≤ 300 chars after trim |
+| `rename` | `{ name }` | ≤ 16 chars after sanitize; broadcasts `update` |
+| `color` | `{ color }` | must be a free palette color; broadcasts `update` |
 
 **Server → Client**
 
@@ -114,18 +116,20 @@ JSON, one object per frame. Message type in `t`.
 | `cursors` | `{ moves: [{ id, x, y }] }` | server relays (sanitized); batching per tick is the upgrade path |
 | `chat` | `{ id, name, text, ts }` | server assigns id/ts |
 | `system` | `{ text }` | "Ben joined", "Ben left" |
+| `update` | `{ player }` | name/color change: `player = { id, name, color }` |
 | `error` | `{ message }` | e.g. "Room full" — client returns to join screen |
 
 **Server-side rules (never trust the client):**
 - `hello`: name trimmed, 1–16 chars, control chars stripped; duplicates allowed (ids disambiguate).
 - `cursor`: clamp x/y to 0..1, drop otherwise; per-connection rate limit (e.g. 40 msg/s token bucket).
 - `chat`: length limit + rate limit (e.g. 5 msgs / 10 s).
+- `rename`/`color`: shared rate limit (10 / 10 s); color must be a palette color not held by another player (warn otherwise).
 - Max 12 players; reject with `error`. Max frame size 1 KB.
 - Heartbeat: WS ping every 30 s, terminate after 2 missed pongs → broadcast `leave`.
 - Optional hardening: check `Origin` header against the expected GitHub Pages origin.
 - Client renders all remote strings via `textContent` only — no `innerHTML`, ever.
 
-**Colors:** server assigns from a fixed 12-color palette by slot index.
+**Colors:** server assigns a free color from a fixed 12-color palette on join; players can change it in settings.
 
 ---
 

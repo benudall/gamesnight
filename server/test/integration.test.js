@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { startServer } from '../src/index.js';
+import { PALETTE } from '../src/room.js';
 
 function connect(url) {
   const ws = new WebSocket(url);
@@ -167,6 +168,53 @@ test('chat rate limit: 5 per 10s, excess dropped with warn', async () => {
     assert.equal(a.messages.filter((m) => m.t === 'chat').length, 5);
     const warn = await waitFor(b.messages, (m) => m.t === 'warn');
     assert.ok(warn.message);
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('rename and color change broadcast updates; taken color rejected', async () => {
+  const s = await startServer({ port: 0, log: false });
+  const url = `ws://127.0.0.1:${s.server.address().port}`;
+  try {
+    const a = connect(url);
+    await a.open;
+    a.ws.send(JSON.stringify({ t: 'hello', name: 'Ann' }));
+    const wA = await waitFor(a.messages, (m) => m.t === 'welcome');
+
+    const b = connect(url);
+    await b.open;
+    b.ws.send(JSON.stringify({ t: 'hello', name: 'Bob' }));
+    await waitFor(b.messages, (m) => m.t === 'welcome');
+
+    // rename: everyone incl. sender gets update with sanitized name
+    a.ws.send(JSON.stringify({ t: 'rename', name: '  Annie  ' }));
+    const updA = await waitFor(a.messages, (m) => m.t === 'update');
+    assert.equal(updA.player.id, wA.you);
+    assert.equal(updA.player.name, 'Annie');
+    await waitFor(b.messages, (m) => m.t === 'update' && m.player.name === 'Annie');
+
+    // invalid rename ignored (no update)
+    const before = a.messages.length;
+    a.ws.send(JSON.stringify({ t: 'rename', name: '   ' }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(a.messages.length, before);
+
+    // color: valid unused color applies (free = not held by Ann or Bob)
+    const usedColors = new Set([...wA.players.map((p) => p.color), ...b.messages.find((m) => m.t === 'welcome').players.map((p) => p.color)]);
+    const free = PALETTE.find((c) => !usedColors.has(c));
+    a.ws.send(JSON.stringify({ t: 'color', color: free }));
+    const updC = await waitFor(a.messages, (m) => m.t === 'update' && m.player.color === free);
+    assert.equal(updC.player.id, wA.you);
+
+    // color: taken color → warn, no update
+    await waitFor(b.messages, (m) => m.t === 'update' && m.player.color === free);
+    const bUpdatesBefore = b.messages.filter((m) => m.t === 'update').length;
+    b.ws.send(JSON.stringify({ t: 'color', color: free }));
+    const warn = await waitFor(b.messages, (m) => m.t === 'warn');
+    assert.match(warn.message, /taken/i);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(b.messages.filter((m) => m.t === 'update').length, bUpdatesBefore);
   } finally {
     await shutdown(s);
   }

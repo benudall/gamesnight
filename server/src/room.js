@@ -25,7 +25,9 @@ export class Room {
 
   add(name, ws) {
     const id = 'p' + this.nextId++;
-    const color = PALETTE[this.colorCursor++ % PALETTE.length];
+    // First unused palette color; fall back to round-robin if all 12 are taken.
+    const used = new Set([...this.players.values()].map((p) => p.color));
+    const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length];
     const player = { id, name, color, ws };
     this.players.set(id, player);
     return player;
