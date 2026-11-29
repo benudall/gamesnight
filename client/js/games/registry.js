@@ -1,7 +1,9 @@
 // Client-side game UI registry: game id -> UI class. Must stay in sync with
 // server/src/games/registry.js, which is the source of truth for the lobby list.
 import { HangmanUi } from './hangman.js';
+import { BlackjackUi } from './blackjack.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
+  blackjack: BlackjackUi,
 };

@@ -72,6 +72,8 @@ The board starts in a **game-selection lobby**: every player votes for a game (c
 
 **Hangman** — one player is the word master and picks a secret word; the others take turns guessing letters. A correct guess keeps your turn; 6 wrong guesses and the master wins. The secret word is only ever sent to the word master (and revealed to everyone when the round ends).
 
+**Blackjack** — everyone plays their own hand against the dealer with chips. On launch a table-settings page lets any player configure starting chips, bet limits, decks, the dealer rule, the blackjack payout, round count and a per-turn timer; the first deal starts once everyone is ready. Bet, hit, stand, double and split (split aces get one card each); the dealer peeks for blackjack, and most chips after the final round wins. Late joiners slide in at the next round, AFK players auto-stand when their timer runs out, and the results screen votes on what's next.
+
 When a round ends, the results screen carries a **what's-next vote**: "Play again" rematches the same game, "Play a different game" returns everyone to the lobby menu. Majority decides; ties go to the menu. Voter pips (player colors) show live on both the lobby cards and the results-screen buttons.
 
 **Adding a game** (server + client both have a registry):

@@ -151,6 +151,7 @@ function startGameUi(gameId) {
   const api = {
     me: selfId,
     nameOf: (id) => players.get(id)?.name,
+    colorOf: (id) => players.get(id)?.color,
     send: (action, data = {}) => net.send({ t: 'gameAction', action, ...data }),
     showLobby: () => {
       destroyGame();
