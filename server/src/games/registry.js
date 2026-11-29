@@ -5,8 +5,9 @@ import * as hangman from './hangman.js';
 import * as blackjack from './blackjack.js';
 import * as poker from './poker.js';
 import * as gofish from './gofish.js';
+import * as bomber from './bomber.js';
 
-const modules = [hangman, blackjack, poker, gofish];
+const modules = [hangman, blackjack, poker, gofish, bomber];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 

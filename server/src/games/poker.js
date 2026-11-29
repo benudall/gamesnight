@@ -27,6 +27,7 @@ export const meta = {
   id: 'poker',
   name: "Texas Hold 'em",
   desc: "Hold 'em with chips — private hole cards, shared board, side pots. Outlast the table to win it all.",
+  category: 'card',
   minPlayers: 2,
   maxPlayers: 10,
 };

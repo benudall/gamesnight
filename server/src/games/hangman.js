@@ -11,6 +11,7 @@ export const meta = {
   id: 'hangman',
   name: 'Hangman',
   desc: 'One player picks a secret word; everyone else guesses it letter by letter.',
+  category: 'word',
   minPlayers: 2,
   maxPlayers: 12,
 };

@@ -28,6 +28,7 @@ export const meta = {
   id: 'gofish',
   name: 'Go Fish',
   desc: 'Ask opponents for ranks to complete books. Most books when the ocean runs dry wins.',
+  category: 'card',
   minPlayers: 2,
   maxPlayers: 6,
 };

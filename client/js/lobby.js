@@ -36,20 +36,32 @@ export class LobbyUi {
     }
     wrap.appendChild(el('p', 'lobby-sub', sub));
 
-    const cards = el('div', 'game-cards');
-    for (const g of games) {
-      const card = el('button', 'game-card' + (votes[me] === g.id ? ' selected' : ''));
-      card.type = 'button';
-      card.appendChild(el('div', 'game-card-title', g.name));
-      card.appendChild(el('div', 'game-card-desc', g.desc));
-      card.appendChild(el('div', 'game-card-players', `${g.minPlayers}–${g.maxPlayers} players`));
-      // One pip per player who voted for this game, in their player color.
-      const voterIds = Object.entries(votes).filter(([, gid]) => gid === g.id).map(([pid]) => pid);
-      card.appendChild(pipsRow(voterIds, { colorOf: this.colorOf, nameOf: this.nameOf }));
-      card.addEventListener('click', () => this.onVote(g.id));
-      cards.appendChild(card);
+    // Group cards by category (server metas carry one); fallback bucket for
+    // unknown/missing categories. Display order fixed: Card, Word, Other.
+    const GROUPS = [
+      { key: 'card', label: 'Card games' },
+      { key: 'word', label: 'Word games' },
+      { key: 'other', label: 'Other games' },
+    ];
+    for (const { key, label } of GROUPS) {
+      const group = games.filter((g) => (g.category || 'other') === key);
+      if (group.length === 0) continue;
+      wrap.appendChild(el('h3', 'game-group-title', label));
+      const cards = el('div', 'game-cards');
+      for (const g of group) {
+        const card = el('button', 'game-card' + (votes[me] === g.id ? ' selected' : ''));
+        card.type = 'button';
+        card.appendChild(el('div', 'game-card-title', g.name));
+        card.appendChild(el('div', 'game-card-desc', g.desc));
+        card.appendChild(el('div', 'game-card-players', `${g.minPlayers}–${g.maxPlayers} players`));
+        // One pip per player who voted for this game, in their player color.
+        const voterIds = Object.entries(votes).filter(([, gid]) => gid === g.id).map(([pid]) => pid);
+        card.appendChild(pipsRow(voterIds, { colorOf: this.colorOf, nameOf: this.nameOf }));
+        card.addEventListener('click', () => this.onVote(g.id));
+        cards.appendChild(card);
+      }
+      wrap.appendChild(cards);
     }
-    wrap.appendChild(cards);
     this.root.appendChild(wrap);
   }
 }

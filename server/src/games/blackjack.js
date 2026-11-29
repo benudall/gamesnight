@@ -23,6 +23,7 @@ export const meta = {
   id: 'blackjack',
   name: 'Blackjack',
   desc: 'Bet chips against the dealer — hit, stand, double and split. Most chips after the final round wins.',
+  category: 'card',
   minPlayers: 1,
   maxPlayers: 12,
 };
