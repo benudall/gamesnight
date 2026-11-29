@@ -6,6 +6,7 @@ import { PokerUi } from './poker.js';
 import { GoFishUi } from './gofish.js';
 import { UnoUi } from './uno.js';
 import { BomberUi } from './bomber.js';
+import { SpyfallUi } from './spyfall.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -14,4 +15,5 @@ export const GAME_UIS = {
   gofish: GoFishUi,
   uno: UnoUi,
   bomber: BomberUi,
+  spyfall: SpyfallUi,
 };

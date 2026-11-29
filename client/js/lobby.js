@@ -37,10 +37,11 @@ export class LobbyUi {
     wrap.appendChild(el('p', 'lobby-sub', sub));
 
     // Group cards by category (server metas carry one); fallback bucket for
-    // unknown/missing categories. Display order fixed: Card, Word, Other.
+    // unknown/missing categories. Display order fixed: Card, Word, Social, Other.
     const GROUPS = [
       { key: 'card', label: 'Card games' },
       { key: 'word', label: 'Word games' },
+      { key: 'social', label: 'Social Deduction games' },
       { key: 'other', label: 'Other games' },
     ];
     for (const { key, label } of GROUPS) {
