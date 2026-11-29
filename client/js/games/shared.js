@@ -130,8 +130,9 @@ export function settingsScreen({ title, subtitle, rows, ready }) {
   return box;
 }
 
-// Final standings list (place medal, pip, name, chip count).
-export function standingsList({ entries, winners, lookups }) {
+// Final standings list (place medal, pip, name, score). `unit` labels the
+// score (chips for the chip games, books for Go Fish).
+export function standingsList({ entries, winners, lookups, unit = 'chips' }) {
   const list = el('ul', 'tbl-standings');
   for (const e of entries || []) {
     const li = el('li', (winners || []).includes(e.id) ? 'winner' : '');
@@ -140,7 +141,7 @@ export function standingsList({ entries, winners, lookups }) {
     const dot = el('span', 'pip');
     dot.style.background = lookups.colorOf(e.id) || '#5b6474';
     li.append(dot, el('span', 'tbl-name', lookups.nameOf(e.id) || '?'));
-    li.appendChild(el('span', 'tbl-chips', `${e.chips} chips`));
+    li.appendChild(el('span', 'tbl-chips', `${e.chips} ${unit}`));
     list.appendChild(li);
   }
   return list;

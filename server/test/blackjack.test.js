@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { startServer } from '../src/index.js';
 import { create as createBlackjack, clampSettings } from '../src/games/blackjack.js';
+import { buildDeck } from '../src/games/shared.js';
 
 // ---------- direct session tests (deterministic shoe injection) ----------
 
@@ -281,7 +282,14 @@ test('blackjack: turn order follows seat order; out-of-turn actions ignored', ()
 });
 
 test('blackjack: bets clamp to the rules (min, table max, all-in below min)', () => {
-  const { s } = makeSession([P('p1'), P('p2')], { settings: { minBet: 10, maxBet: 50, startingChips: 100 } });
+  // deterministic shoe: no natural or dealer blackjack ends the round early
+  // (p1 2H 4S, p2 3D 5C, dealer 6H 7D)
+  const noBj = ['2H', '3D', '4S', '5C', '6H', '7D'];
+  const usedA = new Set(noBj);
+  const { s } = makeSession([P('p1'), P('p2')], {
+    shoe: [...noBj, ...buildDeck(1).filter((c) => !usedA.has(c))],
+    settings: { minBet: 10, maxBet: 50, startingChips: 100 },
+  });
   ready(s, 'p1');
   ready(s, 'p2');
   bet(s, 'p1', 3); // below min → clamped to 10
@@ -293,7 +301,10 @@ test('blackjack: bets clamp to the rules (min, table max, all-in below min)', ()
   assert.equal(v.seats[0].hands[0].bet, 10);
 
   // short stack may go all-in below the minimum
-  const { s: s2 } = makeSession([P('p1')], { settings: { minBet: 50, startingChips: 20 } });
+  // (deterministic shoe: no natural or dealer blackjack — p1 5H 9D, dealer 3S 7C)
+  const used = new Set(['5H', '9D', '3S', '7C']);
+  const shoe = ['5H', '9D', '3S', '7C', ...buildDeck(1).filter((c) => !used.has(c))];
+  const { s: s2 } = makeSession([P('p1')], { shoe, settings: { minBet: 50, startingChips: 20 } });
   ready(s2, 'p1');
   bet(s2, 'p1', 5); // less than min but all he has
   const v2 = s2.view('p1');
@@ -303,7 +314,14 @@ test('blackjack: bets clamp to the rules (min, table max, all-in below min)', ()
 });
 
 test('blackjack: betting deadline auto-bets the minimum', async () => {
-  const { s } = makeSession([P('p1'), P('p2')], { settings: { turnSeconds: 1 } });
+  // deterministic shoe: no natural or dealer blackjack ends the round early
+  // (p1 2H 3D, p2 4S 5C, dealer 6H 7D)
+  const noBj2 = ['2H', '4S', '3D', '5C', '6H', '7D'];
+  const usedB = new Set(noBj2);
+  const { s } = makeSession([P('p1'), P('p2')], {
+    shoe: [...noBj2, ...buildDeck(1).filter((c) => !usedB.has(c))],
+    settings: { turnSeconds: 1 },
+  });
   ready(s, 'p1');
   ready(s, 'p2');
   bet(s, 'p1', 25);
