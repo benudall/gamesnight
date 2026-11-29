@@ -6,7 +6,8 @@ const CURSOR_PATH = 'M2 1 L2 17 L6.4 13.2 L9 19.6 L12 18.4 L9.4 12.2 L15.2 11.2 
 export class CursorLayer {
   constructor(layerEl) {
     this.layer = layerEl;
-    this.cursors = new Map(); // id -> { el, path, nameEl, x, y, tx, ty }
+    this.cursors = new Map(); // id -> { el, path, nameEl, x, y, tx, ty, self, moved }
+    this.selfId = null;
     this.stopped = false;
     this.loop_();
   }
@@ -63,6 +64,29 @@ export class CursorLayer {
     c.path.setAttribute('fill', color);
   }
 
+  // Own cursor: rendered locally, tracks the pointer instantly (no lerp),
+  // hidden until the first pointer move inside the board.
+  setSelf(id, name, color) {
+    this.selfId = id;
+    const c = this.ensure(id, name, color);
+    c.self = true;
+    if (!c.moved) c.el.style.visibility = 'hidden';
+    return c;
+  }
+
+  moveSelf(x, y) {
+    const c = this.cursors.get(this.selfId);
+    if (!c) return;
+    c.tx = x;
+    c.ty = y;
+    c.x = x;
+    c.y = y;
+    if (!c.moved) {
+      c.moved = true;
+      c.el.style.visibility = 'visible';
+    }
+  }
+
   applyMoves(moves) {
     for (const m of moves) {
       const c = this.cursors.get(m.id);
@@ -84,22 +108,30 @@ export class CursorLayer {
   clear() {
     for (const c of this.cursors.values()) c.el.remove();
     this.cursors.clear();
+    this.selfId = null;
   }
 }
 
 // Capture own pointer position on the board, send at most every 50ms when it moved.
-export function attachCursorSender(boardEl, send) {
+// Also drives the local self cursor (every event, no throttle) when a layer is given.
+export function attachCursorSender(boardEl, send, layer = null) {
   let pending = null;
   let lastSent = 0;
   let lastX = -1;
   let lastY = -1;
 
+  const normalize = (e) => {
+    const rect = boardEl.getBoundingClientRect();
+    return [
+      Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
+      Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
+    ];
+  };
+
   const step = () => {
     const now = performance.now();
     if (pending && now - lastSent >= 50) {
-      const rect = boardEl.getBoundingClientRect();
-      const x = Math.min(1, Math.max(0, (pending.clientX - rect.left) / rect.width));
-      const y = Math.min(1, Math.max(0, (pending.clientY - rect.top) / rect.height));
+      const [x, y] = normalize(pending);
       if (Math.abs(x - lastX) > 0.001 || Math.abs(y - lastY) > 0.001) {
         lastX = x;
         lastY = y;
@@ -113,6 +145,10 @@ export function attachCursorSender(boardEl, send) {
 
   boardEl.addEventListener('pointermove', (e) => {
     pending = e;
+    if (layer) {
+      const [x, y] = normalize(e);
+      layer.moveSelf(x, y);
+    }
   });
   requestAnimationFrame(step);
 }

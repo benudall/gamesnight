@@ -27,7 +27,7 @@ const PALETTE = [
 ];
 
 const cursors = new CursorLayer($('cursor-layer'));
-attachCursorSender(board, (msg) => net.send(msg));
+attachCursorSender(board, (msg) => net.send(msg), cursors);
 
 const chat = new ChatUi({
   logEl: $('chat-log'),
@@ -204,6 +204,8 @@ function onMessage(msg) {
       for (const p of msg.players) players.set(p.id, p);
       renderRoster();
       cursors.clear();
+      const me = players.get(selfId);
+      if (me) cursors.setSelf(me.id, me.name, me.color);
       for (const p of msg.players) {
         if (p.id !== selfId) cursors.ensure(p.id, p.name, p.color);
       }

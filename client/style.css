@@ -111,7 +111,7 @@ button:hover { filter: brightness(1.08); }
 
 #layout { display: grid; grid-template-columns: 1fr 330px; min-height: 0; }
 #board {
-  position: relative; overflow: hidden;
+  position: relative; overflow: hidden; cursor: none;
   background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
   background-size: 26px 26px;
 }
