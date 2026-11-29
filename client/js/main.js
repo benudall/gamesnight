@@ -34,6 +34,7 @@ const chat = new ChatUi({
   logEl: $('chat-log'),
   formEl: $('chat-form'),
   inputEl: $('chat-input'),
+  nameOf: (id) => players.get(id)?.name,
   colorOf: (id) => players.get(id)?.color,
   onSend: (text) => net.send({ t: 'chat', text }),
 });
@@ -234,6 +235,7 @@ function onMessage(msg) {
       players.set(p.id, p);
       renderRoster();
       cursors.update(p.id, p.name, p.color);
+      chat.refresh(); // past messages show the player's new name/color
       if (settingsOpen()) renderColorSwatches();
       break;
     }
