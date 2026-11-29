@@ -2,6 +2,9 @@ import { decodeInvite, deriveUrl, formatCodeInput } from './invite.js';
 import { Net } from './net.js';
 import { CursorLayer, attachCursorSender } from './cursors.js';
 import { ChatUi } from './chat.js';
+import { LobbyUi } from './lobby.js';
+import { GAME_UIS } from './games/registry.js';
+import { el, pipsRow } from './games/shared.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,11 +18,19 @@ const connText = $('conn-text');
 const playersList = $('players-list');
 const playerCount = $('player-count');
 const board = $('board');
+const cursorLayer = $('cursor-layer');
+const lobbyView = $('lobby-view');
+const gameView = $('game-view');
+const endVoteBar = $('end-vote');
 
 const players = new Map(); // id -> { id, name, color }
 const pings = new Map(); // id -> measured RTT in ms (from server 'pings' broadcasts)
 let selfId = null;
 let roomCode = '';
+let lobbyState = null; // last `lobby` message: { games, votes }
+let activeGame = null; // { id, ui } while a game session is on screen
+let endedState = null; // last `ended` message: { game, votes } — results-screen vote
+let gameMeta = { turn: null, master: null }; // drives roster badges
 
 // Duplicated from server/src/room.js on purpose (no build step). Keep in sync.
 const PALETTE = [
@@ -40,6 +51,117 @@ const chat = new ChatUi({
 });
 
 const net = new Net({ onMessage, onStatus });
+
+// ---------- lobby & game views ----------
+
+const lobby = new LobbyUi({
+  root: lobbyView,
+  onVote: (gameId) => net.send({ t: 'voteGame', gameId }),
+  colorOf: (id) => players.get(id)?.color,
+  nameOf: (id) => players.get(id)?.name,
+});
+
+function showLobbyView() {
+  lobbyView.classList.remove('hidden');
+  gameView.classList.add('hidden');
+  applyCursorVisibility();
+}
+
+function showGameView() {
+  gameView.classList.remove('hidden');
+  lobbyView.classList.add('hidden');
+  applyCursorVisibility();
+}
+
+// ---------- cursor visibility ----------
+
+// Player cursors are a lobby feature: always on there, hidden during games
+// unless explicitly enabled in settings. While the custom cursors are hidden
+// the native pointer is restored (the board normally hides it).
+const CURSORS_KEY = 'gamesnight.cursorsInGames';
+let cursorsInGames = false;
+try {
+  cursorsInGames = localStorage.getItem(CURSORS_KEY) === '1';
+} catch {} // private mode — default to off
+
+function applyCursorVisibility() {
+  const inLobby = !lobbyView.classList.contains('hidden');
+  const show = inLobby || cursorsInGames;
+  cursorLayer.classList.toggle('hidden', !show);
+  board.classList.toggle('native-cursor', !show);
+}
+applyCursorVisibility(); // before the first phase message both views are hidden — don't hide the pointer
+
+function renderLobby() {
+  if (lobbyState) lobby.render(lobbyState, { me: selfId, playersCount: players.size });
+}
+
+// Results-screen vote bar: Play again vs Play a different game (majority wins,
+// ties go to the menu). Pips show who voted for which option.
+function renderEndVote() {
+  if (!endedState) return;
+  endVoteBar.textContent = '';
+  endVoteBar.classList.remove('hidden');
+  const votes = endedState.votes || {};
+  const lookups = { colorOf: (id) => players.get(id)?.color, nameOf: (id) => players.get(id)?.name };
+  const option = (choice, label, cls) => {
+    const wrap = el('div', 'end-vote-option');
+    const btn = el('button', 'end-btn ' + cls + (votes[selfId] === choice ? ' selected' : ''), label);
+    btn.type = 'button';
+    btn.addEventListener('click', () => net.send({ t: 'voteEnd', choice }));
+    const voterIds = Object.entries(votes).filter(([, c]) => c === choice).map(([pid]) => pid);
+    wrap.append(btn, pipsRow(voterIds, lookups));
+    return wrap;
+  };
+  endVoteBar.append(
+    option('again', '▶ Play again', 'again'),
+    option('different', 'Play a different game', 'different'),
+    el('div', 'end-vote-status', `${Object.keys(votes).length}/${players.size} voted`),
+  );
+  // Late joiners / reconnects land here without the round's results on screen.
+  if (!activeGame) {
+    gameView.textContent = '';
+    const box = el('div', 'hangman over');
+    box.appendChild(el('h2', 'hm-title', 'Round over'));
+    box.appendChild(el('p', 'hm-sub', 'Vote below on what to play next.'));
+    gameView.appendChild(box);
+    showGameView();
+  }
+}
+
+function destroyGame() {
+  if (activeGame?.ui?.destroy) activeGame.ui.destroy();
+  activeGame = null;
+  endedState = null;
+  lobbyState = null; // stale vote pips must not outlive the round
+  endVoteBar.classList.add('hidden');
+  endVoteBar.textContent = '';
+  gameMeta = { turn: null, master: null };
+  gameView.textContent = '';
+  renderRoster();
+}
+
+function startGameUi(gameId) {
+  destroyGame();
+  const Ui = GAME_UIS[gameId];
+  if (!Ui) {
+    gameView.appendChild(el('p', 'hm-sub', 'Unknown game — refresh the page to get the latest version.'));
+    return null;
+  }
+  const api = {
+    me: selfId,
+    nameOf: (id) => players.get(id)?.name,
+    send: (action, data = {}) => net.send({ t: 'gameAction', action, ...data }),
+    showLobby: () => {
+      destroyGame();
+      showLobbyView();
+      renderLobby();
+    },
+  };
+  activeGame = { id: gameId, api, ui: new Ui({ root: gameView, api }) };
+  showGameView();
+  return activeGame.ui;
+}
 
 // ---------- settings popover ----------
 
@@ -120,6 +242,16 @@ settingsName.addEventListener('keydown', (e) => {
   }
 });
 
+const settingsCursors = $('settings-cursors');
+settingsCursors.checked = cursorsInGames;
+settingsCursors.addEventListener('change', () => {
+  cursorsInGames = settingsCursors.checked;
+  try {
+    localStorage.setItem(CURSORS_KEY, cursorsInGames ? '1' : '0');
+  } catch {}
+  applyCursorVisibility();
+});
+
 $('leave-btn').addEventListener('click', () => {
   setSettingsOpen(false);
   net.close();
@@ -128,6 +260,57 @@ $('leave-btn').addEventListener('click', () => {
 });
 
 // ---------- join flow ----------
+
+// Remember the player's identity so returning to the join screen (reload,
+// next session) prefills it. The color is the one the server last confirmed
+// for us; on join we ask for it back (silently ignored if someone took it).
+const PROFILE_KEY = 'gamesnight.profile';
+
+function loadProfile() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROFILE_KEY));
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      name: typeof raw.name === 'string' ? raw.name : '',
+      code: typeof raw.code === 'string' ? raw.code : '',
+      color: typeof raw.color === 'string' ? raw.color : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveProfile(patch) {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...loadProfile(), ...patch }));
+  } catch {} // private mode / quota — remembering is best-effort
+}
+
+// Persistent per-browser id sent with every hello: the server reattaches a
+// returning client to its previous player (same id + color), so votes and
+// game scores stay attributed to the same person across reconnects.
+const CLIENT_ID_KEY = 'gamesnight.clientId';
+
+function getClientId() {
+  let id = null;
+  try {
+    id = localStorage.getItem(CLIENT_ID_KEY);
+  } catch {}
+  if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`)
+      .replace(/-/g, '');
+    try {
+      localStorage.setItem(CLIENT_ID_KEY, id);
+    } catch {}
+  }
+  return id;
+}
+
+// Pre-fill the join form from the last session (values stay editable; joining
+// is still an explicit click).
+const rememberedProfile = loadProfile();
+if (rememberedProfile?.name) nameInput.value = rememberedProfile.name;
+if (rememberedProfile?.code) codeInput.value = formatCodeInput(rememberedProfile.code);
 
 $('join-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -156,18 +339,14 @@ $('join-form').addEventListener('submit', (e) => {
   }
 
   resetSession();
+  saveProfile({ name });
+  if (roomCode) saveProfile({ code: roomCode }); // raw ws:// URLs don't overwrite the remembered code
   showGame();
-  net.connect(url, name);
+  net.connect(url, name, getClientId());
 });
 
 codeInput.addEventListener('input', () => {
   codeInput.value = formatCodeInput(codeInput.value);
-});
-
-$('leave-btn').addEventListener('click', () => {
-  net.close();
-  resetSession();
-  showJoin('');
 });
 
 function joinError(message) {
@@ -191,7 +370,10 @@ function resetSession() {
   players.clear();
   pings.clear();
   selfId = null;
+  lobbyState = null;
   setSettingsOpen(false);
+  destroyGame();
+  showLobbyView();
   renderRoster();
   cursors.clear();
   chat.clear();
@@ -205,9 +387,24 @@ function onMessage(msg) {
       selfId = msg.you;
       players.clear();
       for (const p of msg.players) players.set(p.id, p);
+      // Reconnect: the roster ids changed, so stale turn/master badges and a
+      // running game UI's self id must be refreshed. A follow-up phase message
+      // (lobby/game/ended) re-renders the right screen.
+      gameMeta = { turn: null, master: null };
+      if (activeGame?.api) activeGame.api.me = selfId;
+      const me = players.get(selfId);
+      // Ask for our remembered color back (no-op when the server assigned it
+      // already); if someone took it meanwhile the server warns and we keep
+      // the assigned one.
+      const rememberedColor = loadProfile()?.color;
+      if (me) {
+        saveProfile({ color: me.color });
+        if (rememberedColor && PALETTE.includes(rememberedColor) && rememberedColor !== me.color) {
+          net.send({ t: 'color', color: rememberedColor });
+        }
+      }
       renderRoster();
       cursors.clear();
-      const me = players.get(selfId);
       if (me) cursors.setSelf(me.id, me.name, me.color);
       for (const p of msg.players) {
         if (p.id !== selfId) cursors.ensure(p.id, p.name, p.color);
@@ -218,6 +415,7 @@ function onMessage(msg) {
     case 'join': {
       players.set(msg.player.id, msg.player);
       renderRoster();
+      if (!activeGame) renderLobby(); // playersCount changed
       if (msg.player.id !== selfId) cursors.ensure(msg.player.id, msg.player.name, msg.player.color);
       break; // server sends a separate `system` message for the chat log
     }
@@ -226,6 +424,7 @@ function onMessage(msg) {
       if (!p) break;
       players.delete(msg.id);
       renderRoster();
+      if (!activeGame) renderLobby();
       cursors.remove(msg.id);
       break; // server sends a separate `system` message for the chat log
     }
@@ -233,6 +432,7 @@ function onMessage(msg) {
       const p = msg.player;
       if (!p || !players.has(p.id)) break; // stale update
       players.set(p.id, p);
+      if (p.id === selfId) saveProfile({ name: p.name, color: p.color }); // confirmed own profile
       renderRoster();
       cursors.update(p.id, p.name, p.color);
       chat.refresh(); // past messages show the player's new name/color
@@ -252,6 +452,42 @@ function onMessage(msg) {
       break;
     case 'system':
       chat.append({ system: true, text: msg.text });
+      break;
+    case 'lobby': {
+      // The server only sends `lobby` when no game is live, so a leftover
+      // activeGame is stale (the round ended/aborted while we were offline).
+      if (activeGame) destroyGame();
+      lobbyState = msg;
+      showLobbyView();
+      renderLobby();
+      break;
+    }
+    case 'gameStart':
+      startGameUi(msg.game);
+      break;
+    case 'game': {
+      const state = msg.state;
+      if (!state) break;
+      // Reconnecting into a running game: no gameStart arrives — bootstrap here.
+      if (!activeGame) startGameUi(state.game || 'unknown');
+      gameMeta = { turn: state.turn ?? null, master: state.master ?? null };
+      renderRoster();
+      if (activeGame?.ui) activeGame.ui.render(state);
+      break;
+    }
+    case 'gameOver': {
+      if (msg.aborted) {
+        destroyGame();
+        showLobbyView();
+        renderLobby();
+      }
+      // Natural end: keep the results on screen; the `ended` message brings up
+      // the Play again / Play a different game vote bar.
+      break;
+    }
+    case 'ended':
+      endedState = msg;
+      renderEndVote();
       break;
     case 'warn':
       toast(msg.message);
@@ -289,21 +525,32 @@ function renderRoster() {
   playersList.textContent = '';
   for (const p of players.values()) {
     const li = document.createElement('li');
+    if (gameMeta.turn === p.id) li.classList.add('is-turn');
     const dot = document.createElement('span');
     dot.className = 'player-dot';
     dot.style.background = p.color;
     const name = document.createElement('span');
     name.className = 'player-name';
     name.textContent = p.name + (p.id === selfId ? ' (you)' : '');
+    li.append(dot, name);
+    if (gameMeta.master === p.id) li.append(badge('word', 'badge badge-master'));
+    if (gameMeta.turn === p.id) li.append(badge('turn', 'badge badge-turn'));
     const ping = document.createElement('span');
     ping.className = 'player-ping';
     const rtt = pings.get(p.id);
     ping.textContent = Number.isFinite(rtt) ? `${rtt} ms` : '—';
     ping.title = 'Ping';
-    li.append(dot, name, ping);
+    li.append(ping);
     playersList.appendChild(li);
   }
   playerCount.textContent = players.size ? `(${players.size})` : '';
+}
+
+function badge(text, cls) {
+  const b = document.createElement('span');
+  b.className = cls;
+  b.textContent = text;
+  return b;
 }
 
 let toastTimer = null;

@@ -4,11 +4,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { config, codePort } from './config.js';
 import { Room, PALETTE } from './room.js';
-import { sanitizeName, sanitizeChat, clampCoord, TokenBucket, SlidingWindow } from './protocol.js';
+import { GameManager } from './games/manager.js';
+import { sanitizeName, sanitizeChat, sanitizeClientId, clampCoord, TokenBucket, SlidingWindow } from './protocol.js';
 import { encodeInvite } from './invite.js';
 import { detectPublicIp, lanIp } from './net-info.js';
 
@@ -62,9 +64,19 @@ function serveStatic(req, res) {
       res.end('Not found');
       return;
     }
+    // ETag lets the browser revalidate (Cache-Control: no-cache) instead of
+    // serving stale modules after a redeploy.
+    const etag = `"${crypto.createHash('sha1').update(data).digest('hex').slice(0, 16)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag });
+      res.end();
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      // Dev server: tiny files, always serve fresh (no stale modules after edits).
+      'Cache-Control': 'no-store',
+      ETag: etag,
     });
     res.end(data);
   });
@@ -84,6 +96,7 @@ export async function startServer(overrides = {}) {
   const cfg = { ...config, ...overrides };
 
   const room = new Room({ maxPlayers: cfg.maxPlayers, chatHistoryLimit: cfg.chatHistoryLimit });
+  const games = new GameManager({ room });
 
   const server = http.createServer((req, res) => {
     if (req.url === '/healthz') {
@@ -118,6 +131,7 @@ export async function startServer(overrides = {}) {
     const cursorBucket = new TokenBucket(40, 40, Date.now());
     const chatWindow = new SlidingWindow(5, 10_000);
     const profileWindow = new SlidingWindow(10, 10_000); // renames + color changes
+    const gameBucket = new TokenBucket(15, 15, Date.now()); // in-game actions
     const helloTimer = setTimeout(() => {
       if (!player) ws.close(1008, 'Hello timeout');
     }, cfg.helloTimeoutMs);
@@ -147,11 +161,12 @@ export async function startServer(overrides = {}) {
           return;
         }
         clearTimeout(helloTimer);
-        player = room.add(name, ws);
+        player = room.add(name, ws, sanitizeClientId(msg.clientId));
         ws.send(JSON.stringify({ t: 'welcome', you: player.id, players: room.roster(), chat: room.chat }));
         ws.send(JSON.stringify({ t: 'pings', pings: pingsSnapshot(room) }));
         room.broadcast({ t: 'join', player: room.publicPlayer(player) }, { except: ws });
         room.broadcast({ t: 'system', text: `${player.name} joined` }, { except: ws });
+        games.onPlayerJoined(player); // lobby state, or slot into a running game
         log(`join: ${player.name} (${player.id}) — ${room.count} online`);
         return;
       }
@@ -199,6 +214,21 @@ export async function startServer(overrides = {}) {
           room.broadcast({ t: 'update', player: room.publicPlayer(player) });
           break;
         }
+        case 'voteGame': {
+          if (!profileWindow.tryTake(Date.now())) return;
+          games.vote(player, msg.gameId);
+          break;
+        }
+        case 'voteEnd': {
+          if (!profileWindow.tryTake(Date.now())) return;
+          games.voteEnd(player, msg.choice);
+          break;
+        }
+        case 'gameAction': {
+          if (!gameBucket.tryTake(Date.now())) return;
+          games.action(player, msg);
+          break;
+        }
         default:
           break; // unknown types ignored
       }
@@ -210,6 +240,7 @@ export async function startServer(overrides = {}) {
       room.remove(player.id);
       room.broadcast({ t: 'leave', id: player.id });
       room.broadcast({ t: 'system', text: `${player.name} left` });
+      games.onPlayerLeft(player);
       log(`leave: ${player.name} (${player.id}) — ${room.count} online`);
     });
   });

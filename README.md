@@ -2,7 +2,7 @@
 
 Multiplayer party-games platform (Jackbox / Codenames inspired).
 
-**Current status: MVP — shared cursors + chat.** Games come later; see [PLAN.md](PLAN.md).
+**Current status: game framework + first game (Hangman).** Players vote on what to play in the lobby, then the winning game starts automatically. See [PLAN.md](PLAN.md).
 
 - **Client** — static site on GitHub Pages: enter your name + the host's invite code, see everyone's cursor live, chat.
 - **Server** — small Node WebSocket server run by the party host on their own machine. Star topology: all traffic goes through the host, no peer-to-peer.
@@ -66,11 +66,33 @@ The client deploys automatically via `.github/workflows/deploy.yml`:
 2. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions** (one time).
 3. The site goes live at `https://<user>.github.io/<repo>/`.
 
+## Games
+
+The board starts in a **game-selection lobby**: every player votes for a game (click a card to vote, click again to take the vote back). When everyone has voted, the most-voted game starts.
+
+**Hangman** — one player is the word master and picks a secret word; the others take turns guessing letters. A correct guess keeps your turn; 6 wrong guesses and the master wins. The secret word is only ever sent to the word master (and revealed to everyone when the round ends).
+
+When a round ends, the results screen carries a **what's-next vote**: "Play again" rematches the same game, "Play a different game" returns everyone to the lobby menu. Majority decides; ties go to the menu. Voter pips (player colors) show live on both the lobby cards and the results-screen buttons.
+
+**Adding a game** (server + client both have a registry):
+
+1. `server/src/games/<id>.js` — export `meta` ({ id, name, desc, minPlayers, maxPlayers }) and `create(ctx)` returning a session (`start`, `action`, `view(playerId)`, `playerJoined`, `playerLeft`). See `hangman.js` for the reference implementation. The session owns per-player views: each player gets their own `view(id)` payload, so private info (a secret word, a hand of cards) simply isn't included in other players' views.
+2. Register it in `server/src/games/registry.js`.
+3. `client/js/games/<id>.js` — export a UI class with `render(state)` / `destroy()`; register in `client/js/games/registry.js`. Reusable UI pieces (DOM helper, letter grid, word tiles) live in `client/js/games/shared.js`.
+
+Turn indicator and role badges in the player list are driven by the game state's `turn` / `master` fields — games get them for free.
+
 ## Layout
 
 ```
 client/   static web app (vanilla JS, no build) — deployed to GitHub Pages
+  js/
+    main.js        screens, roster (turn badges), chat, lobby/game routing
+    lobby.js       game-selection vote menu
+    games/         per-game UI modules + shared UI helpers + registry
 server/   Node + ws server: room state, validation, rate limits, invite-code codec
+  src/
+    games/         GameManager (lobby/votes/views) + per-game modules + registry
 ```
 
 ## Docs

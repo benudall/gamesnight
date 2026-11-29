@@ -1,6 +1,12 @@
 // WebSocket wrapper: connect, hello, auto-reconnect with exponential backoff.
 // Status events: connecting | connected | reconnecting | failed | closed
 
+// The server broadcasts pings every few seconds, so an open socket that has
+// been silent this long is half-dead: the peer is gone but no close event
+// fired (Wi-Fi drop, sleep, NAT timeout). Force a reconnect instead of
+// sitting on a stale screen that claims to be connected.
+const LIVENESS_TIMEOUT_MS = 20_000;
+
 export class Net {
   constructor({ onMessage, onStatus }) {
     this.onMessage = onMessage;
@@ -11,12 +17,29 @@ export class Net {
     this.attempts = 0;
     this.stopped = true;
     this.timer = null;
+    this.lastSeen = 0;
+    setInterval(() => this.checkLiveness_(), 5000);
   }
 
-  connect(url, name) {
+  checkLiveness_() {
+    if (this.stopped || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - this.lastSeen <= LIVENESS_TIMEOUT_MS) return;
+    const ws = this.ws;
+    this.ws = null;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    try {
+      ws.close();
+    } catch {}
+    this.scheduleReconnect_();
+  }
+
+  connect(url, name, clientId = null) {
     this.close();
     this.url = url;
     this.name = name;
+    this.clientId = clientId;
     this.attempts = 0;
     this.hadConnected = false;
     this.stopped = false;
@@ -33,13 +56,16 @@ export class Net {
       return;
     }
     this.ws = ws;
+    this.lastSeen = Date.now();
     ws.onopen = () => {
       this.attempts = 0;
       this.hadConnected = true;
+      this.lastSeen = Date.now();
       this.status_('connected');
-      this.send({ t: 'hello', name: this.name });
+      this.send({ t: 'hello', name: this.name, clientId: this.clientId });
     };
     ws.onmessage = (e) => {
+      this.lastSeen = Date.now();
       let msg;
       try {
         msg = JSON.parse(e.data);

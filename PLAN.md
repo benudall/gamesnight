@@ -151,7 +151,8 @@ JSON, one object per frame. Message type in `t`.
 
 **Connection lifecycle**
 - States: `idle → connecting → connected → reconnecting → error/closed`.
-- On unexpected close: exponential backoff reconnect (1s→2s→4s… max 15s), re-`hello` on success. MVP has no session resume — reconnect = fresh join with a new id (documented limitation).
+- On unexpected close: exponential backoff reconnect (1s→2s→4s… max 15s), re-`hello` on success. A silent (half-open) socket is force-reconnected after 20s without a server message.
+- Each browser carries a persistent client id (localStorage) sent with `hello`. A returning client is reattached to its previous player (same id + color) — votes and game scores stay attributed across reconnects; a parked lobby/end vote is restored on rejoin. A brand-new client id (or one already live) is a brand-new player.
 
 ---
 

@@ -24,6 +24,12 @@ export function clampCoord(v) {
   return Math.min(1, Math.max(0, v));
 }
 
+// Client-generated persistent id (localStorage). 8–64 url-safe chars.
+// Returns null for anything else — the player then simply gets a fresh id.
+export function sanitizeClientId(raw) {
+  return typeof raw === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(raw) ? raw : null;
+}
+
 // Classic token bucket: burst up to `capacity`, refills at `refillPerSec`.
 export class TokenBucket {
   constructor(capacity, refillPerSec, nowMs = 0) {

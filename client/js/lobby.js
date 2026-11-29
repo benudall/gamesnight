@@ -1,0 +1,55 @@
+// Game-selection lobby: cards with live vote counts. Click to vote, click
+// again to take the vote back. Game list comes from the server (`lobby` msg).
+import { el, pipsRow } from './games/shared.js';
+
+export class LobbyUi {
+  // onVote(gameId) — fires on card click (toggle handled server-side).
+  // colorOf/nameOf look up voter identity for the pips.
+  constructor({ root, onVote, colorOf, nameOf }) {
+    this.root = root;
+    this.onVote = onVote;
+    this.colorOf = colorOf || (() => null);
+    this.nameOf = nameOf || (() => null);
+  }
+
+  render(state, { me, playersCount }) {
+    this.root.textContent = '';
+    const wrap = el('div', 'lobby');
+    wrap.appendChild(el('h2', 'lobby-title', 'What should we play?'));
+
+    const votes = state.votes || {};
+    const voteCount = Object.keys(votes).length;
+    const games = state.games || [];
+    let sub;
+    if (voteCount < playersCount) {
+      sub = `Click a game to vote for it — ${voteCount}/${playersCount} voted. The round starts when everyone has voted.`;
+    } else {
+      const tally = {};
+      for (const v of Object.values(votes)) tally[v] = (tally[v] || 0) + 1;
+      const winnerId = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0];
+      const winner = games.find((g) => g.id === winnerId);
+      if (winner && playersCount < winner.minPlayers) {
+        sub = `Everyone voted for ${winner.name}, but it needs at least ${winner.minPlayers} players.`;
+      } else {
+        sub = 'All votes in — starting…';
+      }
+    }
+    wrap.appendChild(el('p', 'lobby-sub', sub));
+
+    const cards = el('div', 'game-cards');
+    for (const g of games) {
+      const card = el('button', 'game-card' + (votes[me] === g.id ? ' selected' : ''));
+      card.type = 'button';
+      card.appendChild(el('div', 'game-card-title', g.name));
+      card.appendChild(el('div', 'game-card-desc', g.desc));
+      card.appendChild(el('div', 'game-card-players', `${g.minPlayers}–${g.maxPlayers} players`));
+      // One pip per player who voted for this game, in their player color.
+      const voterIds = Object.entries(votes).filter(([, gid]) => gid === g.id).map(([pid]) => pid);
+      card.appendChild(pipsRow(voterIds, { colorOf: this.colorOf, nameOf: this.nameOf }));
+      card.addEventListener('click', () => this.onVote(g.id));
+      cards.appendChild(card);
+    }
+    wrap.appendChild(cards);
+    this.root.appendChild(wrap);
+  }
+}

@@ -17,7 +17,7 @@
       <input id="name-input" maxlength="16" autocomplete="off" placeholder="e.g. Sam" required autofocus>
 
       <label for="code-input">Invite code</label>
-      <input id="code-input" class="code" maxlength="19" autocomplete="off" spellcheck="false"
+      <input id="code-input" class="code" maxlength="100" autocomplete="off" spellcheck="false"
              placeholder="XXXX-XXXX-XXXX-XXX" required>
 
       <button id="connect-btn" type="submit">Join the party</button>
@@ -52,10 +52,18 @@
       <label id="settings-color-label">Player color</label>
       <div id="settings-colors" aria-labelledby="settings-color-label"></div>
 
+      <label class="check-row" for="settings-cursors">
+        <input id="settings-cursors" type="checkbox">
+        Show cursors in games
+      </label>
+
       <button id="leave-btn" type="button">Leave room</button>
     </div>
     <div id="layout">
       <main id="board">
+        <div id="lobby-view" class="board-view hidden"></div>
+        <div id="game-view" class="board-view hidden"></div>
+        <div id="end-vote" class="end-vote hidden"></div>
         <div id="cursor-layer"></div>
       </main>
       <aside id="sidebar">

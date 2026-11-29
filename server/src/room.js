@@ -9,7 +9,12 @@ export class Room {
   constructor({ maxPlayers = 12, chatHistoryLimit = 50 } = {}) {
     this.maxPlayers = maxPlayers;
     this.chatHistoryLimit = chatHistoryLimit;
-    this.players = new Map(); // id -> { id, name, color, ws }
+    this.players = new Map(); // id -> { id, name, color, ws, clientId }
+    // Identities of departed clients, keyed by their client-generated id: a
+    // returning client is reattached to the SAME player (id + color) so votes
+    // and future scores stay attributed to one person. Cleared per entry on
+    // rejoin; capped so long sessions don't grow unbounded.
+    this.departed = new Map(); // clientId -> { id, color }
     this.chat = [];           // last N chat entries: { id, name, text, ts }
     this.nextId = 1;
     this.colorCursor = 0;
@@ -23,18 +28,49 @@ export class Room {
     return this.players.size >= this.maxPlayers;
   }
 
-  add(name, ws) {
+  add(name, ws, clientId = null) {
+    // A returning client keeps its previous identity (same player id) — the
+    // new hello only refreshes the name. Skip the reattach when a LIVE player
+    // already claims this clientId (e.g. the same browser opened twice): the
+    // newcomer is then just another player.
+    const prior = clientId && !this.claimsClientId(clientId) ? this.departed.get(clientId) : null;
+    if (prior) {
+      this.departed.delete(clientId);
+      const used = new Set([...this.players.values()].map((p) => p.color));
+      // Keep the old color unless someone took it in the meantime.
+      const color = used.has(prior.color)
+        ? (PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length])
+        : prior.color;
+      const player = { id: prior.id, name, color, ws, clientId };
+      this.players.set(player.id, player);
+      return player;
+    }
     const id = 'p' + this.nextId++;
     // First unused palette color; fall back to round-robin if all 12 are taken.
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length];
-    const player = { id, name, color, ws };
+    const player = { id, name, color, ws, clientId };
     this.players.set(id, player);
     return player;
   }
 
+  claimsClientId(clientId) {
+    for (const p of this.players.values()) {
+      if (p.clientId === clientId) return true;
+    }
+    return false;
+  }
+
   remove(id) {
-    return this.players.delete(id);
+    const p = this.players.get(id);
+    const had = this.players.delete(id);
+    if (had && p?.clientId) {
+      this.departed.set(p.clientId, { id: p.id, color: p.color });
+      if (this.departed.size > 50) {
+        this.departed.delete(this.departed.keys().next().value);
+      }
+    }
+    return had;
   }
 
   publicPlayer(p) {

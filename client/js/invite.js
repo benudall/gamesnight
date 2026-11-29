@@ -35,7 +35,9 @@ export function deriveUrl(ip, port) {
 }
 
 // Live-format the code input: uppercase, strip junk, fix look-alikes, dash every 4.
+// Full ws:// URLs pass through untouched (power-user escape hatch).
 export function formatCodeInput(raw) {
+  if (/^wss?:\/\//i.test(raw)) return raw;
   const s = raw
     .toUpperCase()
     .replace(/[^0-9A-Z]/g, '')

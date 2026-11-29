@@ -41,7 +41,7 @@ async function shutdown({ server, wss }) {
 }
 
 test('two players join, chat relays, late joiner gets history, leave broadcasts', async () => {
-  const s = await startServer({ port: 0, log: false });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -100,7 +100,7 @@ test('two players join, chat relays, late joiner gets history, leave broadcasts'
 });
 
 test('room full rejects with error and closes', async () => {
-  const s = await startServer({ port: 0, log: false, maxPlayers: 1 });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [], maxPlayers: 1 });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -121,7 +121,7 @@ test('room full rejects with error and closes', async () => {
 });
 
 test('invalid hello is rejected and socket closed', async () => {
-  const s = await startServer({ port: 0, log: false });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -137,7 +137,7 @@ test('invalid hello is rejected and socket closed', async () => {
 });
 
 test('hello timeout closes silent connections', async () => {
-  const s = await startServer({ port: 0, log: false, helloTimeoutMs: 100 });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [], helloTimeoutMs: 100 });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -149,7 +149,7 @@ test('hello timeout closes silent connections', async () => {
 });
 
 test('chat rate limit: 5 per 10s, excess dropped with warn', async () => {
-  const s = await startServer({ port: 0, log: false });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -174,7 +174,7 @@ test('chat rate limit: 5 per 10s, excess dropped with warn', async () => {
 });
 
 test('pings broadcast includes measured RTT for every player', async () => {
-  const s = await startServer({ port: 0, log: false, pingIntervalMs: 50, pingBroadcastMs: 120 });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [], pingIntervalMs: 50, pingBroadcastMs: 120 });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -207,7 +207,7 @@ test('pings broadcast includes measured RTT for every player', async () => {
 });
 
 test('rename and color change broadcast updates; taken color rejected', async () => {
-  const s = await startServer({ port: 0, log: false });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
@@ -257,7 +257,8 @@ test('origin allowlist blocks other origins and missing origin', async () => {
   const s = await startServer({
     port: 0,
     log: false,
-    allowedOrigin: 'https://me.github.io, http://localhost:8080',
+    // Explicit override so a local config.json allowlist can't skew the test.
+    allowedOrigins: ['https://me.github.io', 'http://localhost:8080'],
   });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
@@ -287,7 +288,7 @@ test('origin allowlist blocks other origins and missing origin', async () => {
 });
 
 test('cursor rate limit: 40/s bucket', async () => {
-  const s = await startServer({ port: 0, log: false });
+  const s = await startServer({ port: 0, log: false, allowedOrigins: [] });
   const url = `ws://127.0.0.1:${s.server.address().port}`;
   try {
     const a = connect(url);
