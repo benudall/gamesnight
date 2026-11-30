@@ -284,6 +284,59 @@ button:hover { filter: brightness(1.08); }
 .key.hit { color: var(--accent); border-color: rgba(6, 214, 160, 0.5); opacity: 1; }
 .key.miss { color: var(--danger); border-color: rgba(255, 107, 107, 0.4); text-decoration: line-through; }
 
+/* ---------- boggle ---------- */
+.boggle { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; align-items: center; padding-top: 2vh; }
+.boggle.over { padding-top: 4vh; text-align: center; }
+.bg-head { display: flex; align-items: baseline; gap: 14px; }
+.bg-title { margin: 0; font-size: 24px; }
+.bg-title.win { color: var(--accent); }
+.bg-title.lose { color: var(--danger); }
+.bg-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+.bg-timer { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.bg-word { min-height: 52px; display: flex; gap: 6px; align-items: center; justify-content: center; }
+.bg-word .tile { width: 32px; height: 42px; font-size: 20px; }
+.bg-word-hint { color: #5b6474; font-size: 13px; }
+.bg-grid { display: grid; grid-template-columns: repeat(4, 74px); gap: 8px; justify-content: center; }
+.bg-cell {
+  width: 74px; height: 74px; margin: 0; padding: 0;
+  font-size: 26px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+  background: var(--panel); color: var(--text);
+  border: 1px solid #2a3040; border-bottom: 3px solid #3a4256; border-radius: 12px;
+  cursor: pointer; user-select: none;
+}
+.bg-cell:hover { border-color: var(--accent); }
+.bg-cell.sel { background: rgba(6, 214, 160, 0.14); border-color: rgba(6, 214, 160, 0.55); }
+.bg-cell.last { box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.25); }
+.bg-cell.q { font-size: 21px; letter-spacing: 0; }
+.bg-actions { display: flex; gap: 8px; }
+.bg-actions button { width: auto; margin: 0; padding: 11px 18px; font-size: 14px; }
+.bg-act { background: var(--accent); color: #06281f; }
+.bg-act:disabled { opacity: 0.45; cursor: default; }
+.bg-act-alt { background: transparent; color: var(--text); border: 1px solid #2a3040; }
+.bg-act-alt:hover { border-color: var(--accent); }
+.bg-found { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 620px; min-height: 26px; }
+.bg-found-empty { color: #5b6474; font-size: 12.5px; }
+.bg-word-chip {
+  font-size: 12.5px; font-weight: 700; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+}
+.bg-word-chip.dup { text-decoration: line-through; opacity: 0.55; }
+.bg-counts { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; color: var(--muted); font-size: 13px; }
+.bg-count.me { color: var(--text); font-weight: 700; }
+.bg-count { display: inline-flex; align-items: center; gap: 6px; }
+.bg-count .pip { width: 10px; height: 10px; }
+.bg-results { display: flex; flex-direction: column; gap: 10px; width: min(640px, 100%); margin-top: 14px; }
+.bg-result-row {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; text-align: left;
+}
+.bg-result-row.winner { border-color: #ffd166; }
+.bg-result-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+.bg-result-head .pip { width: 11px; height: 11px; }
+.bg-none { color: #5b6474; font-size: 12px; font-weight: 400; }
+.bg-result-words { display: flex; flex-wrap: wrap; gap: 5px; }
+.bg-hint { margin: 16px 0 0; font-size: 12.5px; color: #5b6474; }
+
 /* ---------- shared table styles (blackjack & poker) ---------- */
 .tbl { max-width: 1020px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
 .tbl-head { display: flex; align-items: baseline; gap: 14px; }

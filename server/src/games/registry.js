@@ -2,6 +2,7 @@
 // exports `meta` ({ id, name, desc, minPlayers, maxPlayers }) and `create(ctx)`,
 // then listing it here. gameMetas() feeds the client's lobby menu.
 import * as hangman from './hangman.js';
+import * as boggle from './boggle.js';
 import * as blackjack from './blackjack.js';
 import * as poker from './poker.js';
 import * as gofish from './gofish.js';
@@ -11,7 +12,7 @@ import * as spyfall from './spyfall.js';
 import * as mafia from './mafia.js';
 import * as gridrush from './gridrush.js';
 
-const modules = [hangman, blackjack, poker, gofish, uno, bomber, spyfall, mafia, gridrush];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, gridrush];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 
