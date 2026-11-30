@@ -456,15 +456,19 @@ test('mafia over WS: lobby group, private roles, night actions, town win', async
 
     // Night: the Mafia hits a townie; doctor and detective sit out. All three
     // night actions can arrive in any order — the night resolves when all are in.
+    // (Pick a victim who is neither Mafia nor Doctor — killing the Doctor would
+    // dead-lock the day vote, since dead players can neither vote nor be voted.)
     const townId = clients.map(choice).find((id) =>
-      !lastView(mCl.messages).teammates.includes(id));
+      ![choice(mCl), choice(doctorCl), choice(detectiveCl)].includes(id));
     send(mCl.ws, { t: 'gameAction', action: 'mafiaTarget', target: townId });
     send(doctorCl.ws, { t: 'gameAction', action: 'doctorSave', target: null });
     send(detectiveCl.ws, { t: 'gameAction', action: 'detectiveCheck', target: null });
     await waitForView(a, (v) => v.phase === 'day');
 
     // Day: everyone votes the killer out (the test knows the views, not the server).
-    send(a.ws, { t: 'gameAction', action: 'accuse' });
+    // The Mafia member calls the vote — the night's victim (who may be client a)
+    // is dead and cannot accuse.
+    send(mCl.ws, { t: 'gameAction', action: 'accuse' });
     await waitForView(a, (v) => v.phase === 'vote');
     const mId = choice(mCl);
     const doctorId = choice(doctorCl);

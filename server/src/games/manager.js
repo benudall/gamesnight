@@ -32,6 +32,10 @@ export class GameManager {
     this.leftEndVotes = new Map(); // clientId -> 'again' | 'different'
     this.session = null;
     this.lastGameId = null; // game that just finished (for rematch votes)
+    // Settings from the last round of each game, so "play again" keeps the
+    // table configured the way it was. Keyed by game id; lives as long as the
+    // room does.
+    this.lastSettings = new Map();
   }
 
   lobbyMsg() {
@@ -147,6 +151,12 @@ export class GameManager {
       end: () => this.endGame(),
       abort: (text) => this.abortGame(text),
     });
+    // Rematch (or a re-vote for the same game): restore the settings the table
+    // used last time. Replayed through the session's own setSettings action so
+    // each game's clampSettings validates the saved values — stale or unknown
+    // keys are simply dropped.
+    const saved = this.lastSettings.get(gameId);
+    if (saved) this.session.action({ id: 'system', name: 'System' }, { action: 'setSettings', settings: saved });
     // start() delivers the initial per-player views itself.
     this.session.start();
     this.broadcastQuitVotes(); // clients show the quit button with zero votes
@@ -197,10 +207,18 @@ export class GameManager {
     }
   }
 
+  // Snapshot the live session's settings so a rematch of the same game can
+  // restore them (see start()). Games without settings have none to save.
+  saveSettings() {
+    const s = this.session?.settings;
+    if (s && typeof s === 'object' && this.lastGameId) this.lastSettings.set(this.lastGameId, { ...s });
+  }
+
   // Natural end: the session already sent its final per-player views. The room
   // now sits on the results screen while players vote on what's next.
   endGame() {
     if (this.phase !== 'game') return;
+    this.saveSettings();
     this.session = null;
     this.phase = 'ended';
     this.endVotes.clear();
@@ -255,6 +273,7 @@ export class GameManager {
   // Round cancelled (e.g. word master left): no final views were sent.
   abortGame(text) {
     if (this.phase !== 'game') return;
+    this.saveSettings(); // the table config survives aborts too
     this.session = null;
     this.phase = 'lobby';
     this.votes.clear();

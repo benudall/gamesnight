@@ -9,6 +9,7 @@ import { UnoUi } from './uno.js';
 import { BomberUi } from './bomber.js';
 import { SpyfallUi } from './spyfall.js';
 import { MafiaUi } from './mafia.js';
+import { ImposterUi } from './imposter.js';
 import { GridRushUi } from './gridrush.js';
 
 export const GAME_UIS = {
@@ -21,5 +22,6 @@ export const GAME_UIS = {
   bomber: BomberUi,
   spyfall: SpyfallUi,
   mafia: MafiaUi,
+  imposter: ImposterUi,
   gridrush: GridRushUi,
 };

@@ -782,3 +782,50 @@ button:hover { filter: brightness(1.08); }
   display: inline-flex; align-items: center; gap: 7px;
   padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.05);
 }
+
+/* ---------- imposter (shares the spyfall card/suspect styles) ---------- */
+.im-card {
+  max-width: 520px; width: 100%; margin: 0 auto; padding: 22px 26px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center;
+}
+.im-card.spy { border-color: rgba(230, 57, 70, 0.65); box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.15); }
+.im-card.crew { border-color: rgba(6, 214, 160, 0.5); }
+.im-card-kicker { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.im-card-cat { font-size: 12px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); opacity: 0.85; }
+.im-card-role { font-size: 24px; font-weight: 900; color: var(--danger); letter-spacing: 0.04em; }
+.im-card-word { font-size: 34px; font-weight: 900; color: var(--accent); }
+.im-card-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+.im-hint { margin: 8px auto 0; color: var(--muted); font-size: 12.5px; text-align: center; max-width: 520px; }
+.im-input { display: flex; gap: 8px; justify-content: center; width: 100%; max-width: 420px; margin: 4px auto; }
+.im-clue-input {
+  flex: 1; min-width: 0; padding: 11px 14px; border-radius: 10px;
+  border: 1px solid #2a3040; background: rgba(255, 255, 255, 0.06); color: var(--text);
+  font-size: 15px; font-weight: 600; text-align: center; letter-spacing: 0.03em;
+}
+.im-clue-input:focus { outline: none; border-color: var(--accent); }
+.im-submitted { display: flex; align-items: center; gap: 10px; margin-top: 6px; justify-content: center; }
+.im-clues { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 720px; margin: 10px auto 0; }
+.im-clue {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid #2a3040;
+}
+.im-clue .pip { width: 11px; height: 11px; }
+.im-clue-groups { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+button.im-clue { font: inherit; cursor: pointer; width: auto; }
+.im-clue.votable:hover { border-color: var(--accent); }
+.im-clue.inert { cursor: not-allowed; }
+.im-clue.selected { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.15); }
+.im-clue.clueless .im-clue-word { color: var(--muted); font-weight: 600; font-style: italic; }
+.im-clue-name { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.im-clue-word { color: #dfe6f0; font-size: 15px; font-weight: 800; letter-spacing: 0.04em; }
+.im-words { display: flex; gap: 12px; justify-content: center; margin: 10px 0; flex-wrap: wrap; }
+.im-word-box {
+  padding: 14px 22px; border-radius: 12px; background: var(--panel);
+  border: 1px solid rgba(6, 214, 160, 0.5); display: flex; flex-direction: column; gap: 4px; align-items: center;
+}
+.im-word-box.spy { border-color: rgba(230, 57, 70, 0.65); }
+.im-word { font-size: 26px; font-weight: 900; color: var(--text); }
+.im-cat { margin: 0; color: var(--muted); font-size: 12.5px; text-align: center; }
+.im-reveal { display: flex; flex-direction: column; gap: 6px; align-items: center; margin: 10px 0; }
+.im-reveal-row { display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; }

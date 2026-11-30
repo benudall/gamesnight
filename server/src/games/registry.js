@@ -10,9 +10,10 @@ import * as uno from './uno.js';
 import * as bomber from './bomber.js';
 import * as spyfall from './spyfall.js';
 import * as mafia from './mafia.js';
+import * as imposter from './imposter.js';
 import * as gridrush from './gridrush.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, gridrush];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, imposter, gridrush];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 
