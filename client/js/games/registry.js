@@ -8,6 +8,7 @@ import { UnoUi } from './uno.js';
 import { BomberUi } from './bomber.js';
 import { SpyfallUi } from './spyfall.js';
 import { MafiaUi } from './mafia.js';
+import { GridRushUi } from './gridrush.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -18,4 +19,5 @@ export const GAME_UIS = {
   bomber: BomberUi,
   spyfall: SpyfallUi,
   mafia: MafiaUi,
+  gridrush: GridRushUi,
 };
