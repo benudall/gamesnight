@@ -505,6 +505,14 @@ function onMessage(msg) {
       if (activeGame?.ui) activeGame.ui.render(state);
       break;
     }
+    case 'gameEvent':
+      // Game sessions can push incremental updates (e.g. Free Draw strokes)
+      // instead of resending whole views. Keyed by game id so a stale event
+      // never reaches the wrong UI.
+      if (activeGame && activeGame.id === msg.game && activeGame.ui?.onEvent) {
+        activeGame.ui.onEvent(msg.ev);
+      }
+      break;
     case 'quitVotes':
       quitVotesState = msg.votes || {};
       renderQuitVote();

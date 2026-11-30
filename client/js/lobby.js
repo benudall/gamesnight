@@ -43,6 +43,7 @@ export class LobbyUi {
       { key: 'word', label: 'Word games' },
       { key: 'social', label: 'Social Deduction games' },
       { key: 'action', label: 'Action games' },
+      { key: 'drawing', label: 'Drawing games' },
     ];
     for (const { key, label } of GROUPS) {
       const group = games.filter((g) => (g.category || 'action') === key);
