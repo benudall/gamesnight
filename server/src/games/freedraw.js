@@ -12,7 +12,7 @@
 export const meta = {
   id: 'freedraw',
   name: 'Free Draw',
-  desc: 'A shared canvas for everyone — pick a color and doodle together live. Flood-fill areas with the bucket; undo your own strokes; clearing takes a unanimous vote.',
+  desc: 'A shared canvas for everyone — pick a color and doodle together live. Flood-fill areas with the bucket, MS Paint style (same-colored pixels flood together); undo your own strokes; clearing takes a unanimous vote.',
   category: 'drawing',
   minPlayers: 1,
   maxPlayers: 12,
@@ -118,12 +118,13 @@ class FreeDraw {
   // Wall strokes become ghosts: they stay in the replay, invisible, so fills
   // painted against them keep their frozen shape — while fills seeded after
   // the undo (stamped with a later undo counter) ignore them. Fills vanish
-  // entirely: nothing replays against a fill.
+  // entirely: the replay repaints the canvas without them.
   undo(player) {
     for (let i = this.strokes.length - 1; i >= 0; i--) {
       const s = this.strokes[i];
       if (s.pid !== player.id || s.ghost) continue;
       if (s.fill) {
+        // Fills vanish: the replay repaints the canvas without them.
         this.strokes.splice(i, 1);
         this.byId.delete(s.id);
         this.points -= 1;

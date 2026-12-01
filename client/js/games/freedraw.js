@@ -8,13 +8,19 @@
 // from the local pointer immediately and their server echo is only merged
 // into the stroke mirror, so drawing never waits on the network.
 //
-// Flood fills run against an offscreen ink layer (alpha = stroke coverage,
-// erase removes it), so a fill stops at the ink of ANY color — pale lines
-// are walls too — instead of guessing walls from pixel colors. A fill paints
-// a separate paper layer UNDER that ink — flat color, replacing whatever was
-// there — and recomposites paper-then-ink onto the visible canvas, so
-// re-filling a region applies the new color as-is instead of stacking on
-// the previous fill.
+// The canvas is ONE pixel layer, MS-Paint style: strokes paint their color,
+// the eraser and white paint paper-white, and fills paint flat color over
+// the pixels they flood — covering same-colored lines drawn earlier, with
+// no memory of how any pixel got there. The flood spreads across contiguous
+// pixels matching the seed pixel's color and stops at anything of a
+// different color, so refilling a colored region recolors its matching
+// outline while a different-colored boundary keeps its own.
+//
+// Replay is deterministic: redraw walks the strokes in draw order, drawing
+// strokes and flooding fills against the layer as built so far. Undone
+// strokes vanish from the layer but stay in the replay as ghosts, so fills
+// seeded before the undo keep the shape they were painted with — the one
+// place history matters.
 import { el, pipsRow } from './shared.js';
 
 const REF_WIDTH = 1000;
@@ -23,9 +29,9 @@ const FLUSH_MS = 90;
 const MIN_DIST = 0.0025;    // skip micro-moves: fewer points, same look
 const SIZE_MIN = 2;         // brush width range at the reference canvas
 const SIZE_MAX = 48;
-const FILL_WALL = 64;       // ink alpha >= this blocks a fill (~25% inked):
-                            // any stroke is a wall, pale or not, while the
-                            // low bar keeps thin antialiased strokes un-leaky
+const FILL_MATCH = 32;      // max RGB distance for a pixel to count as the
+                            // same color as the seed (tight: palette colors
+                            // are 100+ apart, AA rounding is a few units)
 // The room palette plus pure black; white sits at the end as the eraser
 // (it paints over with the paper color).
 const COLORS = [
@@ -50,15 +56,13 @@ export class FreeDrawUi {
     this.clearVotes = {};// playerId -> true, live clear-the-canvas vote
     this.playerCount = 0;
     this.canvas = null;
-    this.g = null;
-    this.ink = null;    // offscreen colored-ink layer (patch source for fills)
+    this.g = null;      // THE pixel layer: strokes and fills both paint here
+    this.ink = null;    // shadow copy of just the strokes' ink (alpha + color),
+                        // used to rebuild antialiased edges over new fills
     this.ig = null;
-    this.mask = null;   // scratch wall map: rebuilt per fill from the stroke
-                        // list, ghost-aware, so fills replay deterministically
+    this.mask = null;   // scratch canvas for ghost overlays (see buildGhosts)
     this.mg = null;
     this.seqSeen = 0;   // highest undo/trim stamp seen (server undo counter)
-    this.paper = null;  // offscreen layer under the ink, holding fills only
-    this.pg = null;
     this.resizeObs = null;
     this.colorBtns = new Map();
   }
@@ -81,8 +85,6 @@ export class FreeDrawUi {
     this.mask = null;
     this.mg = null;
     this.seqSeen = 0;
-    this.paper = null;
-    this.pg = null;
     this.resizeObs = null;
   }
 
@@ -180,7 +182,7 @@ export class FreeDrawUi {
     this.modeBtns = new Map();
     for (const [mode, label, title] of [
       ['brush', '🖌', 'Brush: draw freehand'],
-      ['fill', '🪣', 'Fill: tap an area to flood it with the selected color'],
+      ['fill', '🪣', 'Fill: tap an area or a line to flood every contiguous pixel of that color — matching lines take the new color too'],
       ['line', '╱', 'Line: drag from one point to another'],
       ['square', '▭', 'Square: drag corner to corner'],
       ['circle', '◯', 'Circle: drag corner to corner, like the square — the shape fills the dragged box'],
@@ -217,14 +219,12 @@ export class FreeDrawUi {
     box.appendChild(bar);
 
     box.appendChild(el('p', 'fd-hint',
-      'Pick a tool — brush, fill, line, square or circle — and draw together live · Clear wipes the canvas once every player votes for it · enable "Show cursors in games" to see who is drawing where'));
+      'Pick a tool — brush, fill, line, square or circle — and draw together live · fills flood same-colored pixels, MS Paint style · Clear wipes the canvas once every player votes for it · enable "Show cursors in games" to see who is drawing where'));
     this.root.appendChild(box);
 
     this.g = this.canvas.getContext('2d', { willReadFrequently: true });
     this.ink = document.createElement('canvas');
     this.ig = this.ink.getContext('2d', { willReadFrequently: true });
-    this.paper = document.createElement('canvas');
-    this.pg = this.paper.getContext('2d', { willReadFrequently: true });
     this.mask = document.createElement('canvas');
     this.mg = this.mask.getContext('2d', { willReadFrequently: true });
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -291,8 +291,6 @@ export class FreeDrawUi {
     this.canvas.height = h;
     this.ink.width = w;    // resizing clears the layers; redraw replays them
     this.ink.height = h;
-    this.paper.width = w;
-    this.paper.height = h;
     this.mask.width = w;
     this.mask.height = h;
     this.redraw();
@@ -305,31 +303,40 @@ export class FreeDrawUi {
   redraw() {
     const g = this.g;
     if (!g) return;
+    const ig = this.ig;
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
     g.fillStyle = CANVAS_BG;
     g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const ig = this.ig, pg = this.pg;
     if (ig) {
-      // Rebuild both layers from scratch — stale ink must not wall off
-      // fills and stale fills must not survive an undo/drop/clear.
+      // The ink shadow (strokes only — fills never touch it) is rebuilt from
+      // scratch so undone/dropped/cleared strokes stop casting edges.
       ig.setTransform(1, 0, 0, 1, 0, 0);
       ig.globalCompositeOperation = 'source-over';
       ig.clearRect(0, 0, this.ink.width, this.ink.height);
-      pg.setTransform(1, 0, 0, 1, 0, 0);
-      pg.globalCompositeOperation = 'source-over';
-      pg.clearRect(0, 0, this.paper.width, this.paper.height);
     }
+    // One pass in draw order: strokes paint their pixels, fills flood the
+    // layer as built so far and paint their region over it.
     const scale = this.scale();
     for (const s of this.strokes) {
       if (s.fill) this.paintFill(s);
-      else if (!s.ghost) { this.strokePath(g, s, scale); this.inkStroke(s); }
-      // ghosts: invisible — they only live on inside buildMask
+      else if (!s.ghost) {
+        this.strokePath(g, s, scale);
+        this.inkStroke(s);
+      }
+      // ghosts: invisible — they only come back inside buildGhosts
     }
+  }
+
+  // A stroke's paint color: erase and white strokes paint paper-white —
+  // there is no transparency on the layer, the eraser paints white.
+  paintColor(s) {
+    return s.mode === 'erase' || s.color === CANVAS_BG ? CANVAS_BG : (s.color || COLORS[0]);
   }
 
   lineStyle(s, scale) {
     const g = this.g;
-    g.strokeStyle = s.color || COLORS[0];
+    g.strokeStyle = this.paintColor(s);
     g.lineWidth = Math.max(1, s.size * scale);
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -338,7 +345,7 @@ export class FreeDrawUi {
   // A stroke's geometry — a dot for a tap, a polyline otherwise — in its
   // own style, onto any context sized like the canvas.
   strokePath(g, s, scale) {
-    g.strokeStyle = s.color || COLORS[0];
+    g.strokeStyle = this.paintColor(s);
     g.lineWidth = Math.max(1, s.size * scale);
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -362,35 +369,10 @@ export class FreeDrawUi {
     this.strokePath(g, s, scale);
   }
 
-  // ---------- ink + paper layers ----------
+  // ---------- the pixel layer + fills ----------
 
-  // The ink layer holds the strokes' colored ink; its alpha mirrors stroke
-  // coverage and doubles as the fill wall map. Draw strokes paint opaque,
-  // erase strokes and white (paper-colored) strokes cut away — they must
-  // not wall off fills — and fills never touch it (they only repaint the
-  // paper under it, so a filled region stays re-fillable with a new color).
-  inkStyle(s, scale) {
-    const ig = this.ig;
-    const cut = s.mode === 'erase' || s.color === CANVAS_BG;
-    ig.strokeStyle = ig.fillStyle = cut ? '#000' : (s.color || COLORS[0]);
-    ig.lineWidth = Math.max(1, s.size * scale);
-    ig.lineCap = 'round';
-    ig.lineJoin = 'round';
-    ig.globalCompositeOperation = cut ? 'destination-out' : 'source-over';
-  }
-
-  // White strokes erase ink but paint the paper white (they read as the
-  // eraser); erase strokes cut both layers.
-  paperStyle(s, scale) {
-    const pg = this.pg;
-    pg.globalCompositeOperation = s.mode === 'erase' ? 'destination-out' : 'source-over';
-    pg.strokeStyle = pg.fillStyle = CANVAS_BG;
-    pg.lineWidth = Math.max(1, s.size * scale);
-    pg.lineCap = 'round';
-    pg.lineJoin = 'round';
-  }
-
-  // Dot-or-polyline geometry shared by the ink and paper layers.
+  // Dot-or-polyline geometry shared by the visible canvas, the ink shadow
+  // and the ghost scratch.
   strokeGeom(c, pts, w, h) {
     const X = (p) => p[0] * w;
     const Y = (p) => p[1] * h;
@@ -420,174 +402,190 @@ export class FreeDrawUi {
     }
   }
 
-  // A whole stroke's ink — and its paper paint for white/erase strokes —
-  // in draw order.
+  // The ink shadow holds just the strokes' ink — color + antialiasing
+  // coverage — so a fill can rebuild the edges it floods against as
+  // "stroke ink over the new fill color" instead of leaving them blended
+  // against whatever was there before. Erase and white strokes cut it;
+  // fills never touch it.
   inkStroke(s) {
     const ig = this.ig;
     if (!ig || s.fill) return;
     const scale = this.scale();
-    this.inkStyle(s, scale);
+    const cut = s.mode === 'erase' || s.color === CANVAS_BG;
+    ig.strokeStyle = ig.fillStyle = cut ? '#000' : this.paintColor(s);
+    ig.lineWidth = Math.max(1, s.size * scale);
+    ig.lineCap = 'round';
+    ig.lineJoin = 'round';
+    ig.globalCompositeOperation = cut ? 'destination-out' : 'source-over';
     this.strokeGeom(ig, s.pts, this.ink.width, this.ink.height);
     ig.globalCompositeOperation = 'source-over';
-    if (s.mode === 'erase' || s.color === CANVAS_BG) {
-      const pg = this.pg;
-      if (!pg) return;
-      this.paperStyle(s, scale);
-      this.strokeGeom(pg, s.pts, this.paper.width, this.paper.height);
-      pg.globalCompositeOperation = 'source-over';
-    }
   }
 
-  // One segment (or dot) of ink — the layers grow with live point batches.
+  // One segment (or dot) of ink — the shadow grows with live point batches.
   inkSegment(s, from, to) {
     const ig = this.ig;
-    if (!ig) return;
+    if (!ig || s.fill) return;
     const scale = this.scale();
-    this.inkStyle(s, scale);
+    const cut = s.mode === 'erase' || s.color === CANVAS_BG;
+    ig.strokeStyle = ig.fillStyle = cut ? '#000' : this.paintColor(s);
+    ig.lineWidth = Math.max(1, s.size * scale);
+    ig.lineCap = 'round';
+    ig.lineJoin = 'round';
+    ig.globalCompositeOperation = cut ? 'destination-out' : 'source-over';
     this.segmentGeom(ig, from, to, this.ink.width, this.ink.height);
     ig.globalCompositeOperation = 'source-over';
-    if (s.mode === 'erase' || s.color === CANVAS_BG) {
-      const pg = this.pg;
-      if (!pg) return;
-      this.paperStyle(s, scale);
-      this.segmentGeom(pg, from, to, this.paper.width, this.paper.height);
-      pg.globalCompositeOperation = 'source-over';
-    }
   }
 
-  // Rebuild the wall map for a fill: replay every earlier stroke's ink onto
-  // the scratch mask — visible strokes, plus ghosts that were still on the
-  // canvas when this fill was seeded (their undo stamp is newer than the
-  // fill's). Deterministic, so every client replays a fill into the exact
-  // same region no matter when they joined or what was undone since.
-  buildMask(s) {
+  // Undone strokes that were still on the canvas when this fill was seeded
+  // (their undo stamp is newer than the fill's) are invisible now but were
+  // walls then — repaint their visible effect onto the scratch so the fill
+  // keeps the shape it was painted with. Returns the scratch's pixel data,
+  // or null when no ghost qualifies (the common case — the flood then reads
+  // plain layer pixels).
+  buildGhosts(s) {
     const mg = this.mg;
     if (!mg) return null;
     const w = this.mask.width, h = this.mask.height;
     if (!w || !h) return null;
+    let any = false;
     mg.setTransform(1, 0, 0, 1, 0, 0);
     mg.globalCompositeOperation = 'source-over';
     mg.clearRect(0, 0, w, h);
     const scale = this.scale();
     for (const t of this.strokes) {
       if (t === s) break; // a fill replays against everything before it
-      if (t.fill) continue; // fills leave no walls
-      if (t.ghost && !(t.undoneSeq > s.undoneSeq)) continue; // undone before the fill
-      mg.strokeStyle = mg.fillStyle = '#000';
+      if (t.fill || !t.ghost || !(t.undoneSeq > s.undoneSeq)) continue;
+      any = true;
+      mg.strokeStyle = mg.fillStyle = this.paintColor(t);
       mg.lineWidth = Math.max(1, t.size * scale);
       mg.lineCap = 'round';
       mg.lineJoin = 'round';
-      mg.globalCompositeOperation =
-        t.mode === 'erase' || t.color === CANVAS_BG ? 'destination-out' : 'source-over';
       this.strokeGeom(mg, t.pts, w, h);
     }
-    mg.globalCompositeOperation = 'source-over';
-    const img = mg.getImageData(0, 0, w, h);
-    const data = img.data;
-    return (idx) => data[idx * 4 + 3] >= FILL_WALL;
+    if (!any) return null;
+    return mg.getImageData(0, 0, w, h).data;
   }
 
-  // Flood fill: scanline BFS over the wall map's un-inked pixels (alpha
-  // below FILL_WALL) from the stroke's seed. One region found once, painted
-  // flat onto the paper layer, then that area recomposited onto the visible
-  // canvas as paper-then-ink — the ink's antialiased rim blends into the
-  // new color with no halos, and re-filling replaces the old color instead
-  // of stacking on it. Fills respect stroke order on live updates and
-  // redraws.
+  // Flood fill: scanline BFS from the stroke's seed across same-colored
+  // pixels of the layer (see flood), then the region paints flat onto the
+  // layer — covering everything under it, strokes included. The pixels the
+  // fill reached become the fill color, exactly like MS Paint; anything of
+  // a different color walls the flood off and keeps its own. The wall's
+  // antialiased fringe gets rebuilt as "stroke ink over the new fill color"
+  // (see the ring pass below), so the edge blends into the fill instead of
+  // keeping a halo of the old background. Fills respect stroke order on
+  // live updates and redraws.
   paintFill(s) {
-    const g = this.g, ig = this.ig, pg = this.pg;
-    if (!g || !ig || !pg) return;
-    const w = this.ink.width, h = this.ink.height;
+    const g = this.g;
+    if (!g) return;
+    const w = this.canvas.width, h = this.canvas.height;
     if (!w || !h) return;
     const [fr, fg, fb] = hexToRgb(s.color || COLORS[0]);
-    const wall = this.buildMask(s); // ghost-aware wall map, fresh per fill
-    if (!wall) return;
     const sx = Math.min(w - 1, Math.max(0, Math.round(s.pts[0][0] * w)));
     const sy = Math.min(h - 1, Math.max(0, Math.round(s.pts[0][1] * h)));
-    if (wall(sy * w + sx)) return; // seed sits on ink — nothing to fill
+    const img = g.getImageData(0, 0, w, h);
+    const inkD = this.ig ? this.ig.getImageData(0, 0, w, h).data : null;
+    const gh = this.buildGhosts(s); // undone walls, for fills seeded before their undo
+    const fl = this.flood(img.data, gh, sx, sy);
+    const d = img.data;
+    const paint = (j) => { d[j] = fr; d[j + 1] = fg; d[j + 2] = fb; d[j + 3] = 255; };
+    for (let i = 0; i < fl.n; i++) paint(fl.region[i] * 4);
+    // Rebuild the wall's antialiased fringe around the region: any pixel
+    // hugging the fill that carries stroke ink gets repainted as that ink
+    // blended over the NEW fill color — the edge reads as the stroke drawn
+    // on top of the fill, with no halo of the old background.
+    if (inkD) {
+      const { seen } = fl;
+      const w4 = w * 4;
+      for (let i = 0; i < fl.n; i++) {
+        const idx = fl.region[i];
+        const x = idx % w, y = (idx / w) | 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nIdx = ny * w + nx;
+            if (seen[nIdx]) continue;
+            seen[nIdx] = 1;
+            const j = nIdx * 4;
+            const a = inkD[j + 3];
+            if (!a) continue; // bare paper pocket — nothing to blend
+            const f = a / 255, inv = 1 - f;
+            d[j] = inkD[j] * f + fr * inv;
+            d[j + 1] = inkD[j + 1] * f + fg * inv;
+            d[j + 2] = inkD[j + 2] * f + fb * inv;
+            d[j + 3] = 255;
+          }
+        }
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }
+
+  // Scanline flood, MS-Paint style: the fill spreads across contiguous
+  // pixels matching the seed pixel's color on the layer — pure pixels, no
+  // memory of what drew them — and stops at anything of a different color.
+  // Ghost ink (buildGhosts) blends back over the layer where an undone
+  // wall stood, so fills seeded before an undo keep their shape. Returns
+  // { seen, region, n }.
+  flood(d, gh, sx, sy) {
+    const w = this.canvas.width, h = this.canvas.height;
+    const seedIdx = sy * w + sx;
+    const j0 = seedIdx * 4;
+    let r0 = d[j0], g0 = d[j0 + 1], b0 = d[j0 + 2];
+    if (gh) {
+      const a = gh[j0 + 3];
+      if (a) {
+        const f = a / 255, inv = 1 - f;
+        r0 = gh[j0] * f + r0 * inv;
+        g0 = gh[j0 + 1] * f + g0 * inv;
+        b0 = gh[j0 + 2] * f + b0 * inv;
+      }
+    }
+    const open = (idx) => {
+      const j = idx * 4;
+      let r = d[j], g = d[j + 1], b = d[j + 2];
+      if (gh) {
+        const a = gh[j + 3];
+        if (a) {
+          const f = a / 255, inv = 1 - f;
+          r = gh[j] * f + r * inv;
+          g = gh[j + 1] * f + g * inv;
+          b = gh[j + 2] * f + b * inv;
+        }
+      }
+      return (r > r0 ? r - r0 : r0 - r) + (g > g0 ? g - g0 : g0 - g) +
+        (b > b0 ? b - b0 : b0 - b) <= FILL_MATCH;
+    };
     const seen = new Uint8Array(w * h);
     const region = new Uint32Array(w * h);
     let n = 0;
     const stack = [[sx, sy]];
-    seen[sy * w + sx] = 1;
-    region[n++] = sy * w + sx; // the seed itself — the span loop skips seen pixels
+    seen[seedIdx] = 1;
+    region[n++] = seedIdx; // the seed itself — the span loop skips seen pixels
     while (stack.length) {
       let [x, y] = stack.pop();
       let idx = y * w + x;
-      while (x > 0 && !seen[idx - 1] && !wall(idx - 1)) { x--; idx--; } // span start
+      while (x > 0 && !seen[idx - 1] && open(idx - 1)) { x--; idx--; } // span start
       let up = false, down = false;
-      while (x < w && !seen[idx] && !wall(idx)) {
+      while (x < w && !seen[idx] && open(idx)) {
         seen[idx] = 1;
         region[n++] = idx;
         if (y > 0) {
-          if (!seen[idx - w] && !wall(idx - w)) { if (!up) { stack.push([x, y - 1]); up = true; } }
+          if (!seen[idx - w] && open(idx - w)) { if (!up) { stack.push([x, y - 1]); up = true; } }
           else up = false;
         }
         if (y < h - 1) {
-          if (!seen[idx + w] && !wall(idx + w)) { if (!down) { stack.push([x, y + 1]); down = true; } }
+          if (!seen[idx + w] && open(idx + w)) { if (!down) { stack.push([x, y + 1]); down = true; } }
           else down = false;
         }
         x++; idx++;
       }
     }
-    // Pull the boundary ramp into the fill: the 8-neighbourhood ring of the
-    // region — wall core and the diagonal-only ramp pixels the 4-connected
-    // scanline misses — gets paper painted under it too, so the recomposite
-    // shows ink over the fill color across the whole antialiased edge
-    // instead of ink over paper (halo) or paper (speckles).
-    const n0 = n;
-    for (let i = 0; i < n0; i++) {
-      const idx = region[i];
-      const x = idx % w, y = (idx / w) | 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = x + dx;
-          if (nx < 0 || nx >= w) continue;
-          const nIdx = ny * w + nx;
-          if (seen[nIdx]) continue;
-          seen[nIdx] = 1;
-          region[n++] = nIdx;
-        }
-      }
-    }
-    // The fill paints its color flat onto the paper layer — replacing,
-    // not mixing with, whatever fill was there before. The ink above it is
-    // re-composited over the new color, so strokes keep their antialiased
-    // edges and a refill applies the selected color as-is.
-    const pimg = pg.getImageData(0, 0, w, h);
-    const pd = pimg.data;
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (let i = 0; i < n; i++) {
-      const idx = region[i], j = idx * 4;
-      pd[j] = fr;
-      pd[j + 1] = fg;
-      pd[j + 2] = fb;
-      pd[j + 3] = 255;
-      const x = idx % w, y = (idx / w) | 0;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-    pg.putImageData(pimg, 0, 0);
-    // Recomposite the touched area (+1px rim for the ink's antialiasing)
-    // onto the visible canvas: paper, then ink over it.
-    x0 = Math.max(0, x0 - 1);
-    y0 = Math.max(0, y0 - 1);
-    x1 = Math.min(w, x1 + 2);
-    y1 = Math.min(h, y1 + 2);
-    const bw = x1 - x0, bh = y1 - y0;
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = 'source-over';
-    g.fillStyle = CANVAS_BG;
-    g.fillRect(x0, y0, bw, bh);
-    g.drawImage(this.paper, x0, y0, bw, bh, x0, y0, bw, bh);
-    g.drawImage(this.ink, x0, y0, bw, bh, x0, y0, bw, bh);
-    g.restore();
+    return { seen, region, n };
   }
 
   // One segment (or a dot when from/to coincide) in a stroke's style.
@@ -629,8 +627,9 @@ export class FreeDrawUi {
     const mode = this.tool.mode || 'brush';
     if (mode === 'fill') {
       // A fill is instant: mirror it locally (the server echo is skipped via
-      // byId) and send the seed marker; there is no drag to stream. The undo
-      // stamp is the latest one seen, matching what the server will store.
+      // byId), flood the layer, and send the seed marker; there is no drag
+      // to stream. The undo stamp is the latest one seen, matching what the
+      // server will store.
       const id = `${this.api.me}-${this.seq}`;
       const s = { id, pid: this.api.me, color: this.tool.color, fill: true, pts: [pt], undoneSeq: this.seqSeen };
       this.byId.set(id, s);
@@ -660,9 +659,9 @@ export class FreeDrawUi {
     this.buffer = [];
     try { this.canvas.setPointerCapture(e.pointerId); } catch {}
     this.drawSegment(this.live, null, pt); // a tap is a dot
-    this.inkSegment(this.live, null, pt);  // ink the dot right away — the
+    this.inkSegment(this.live, null, pt);  // the shadow gets the dot too — the
     // 'stroke' echo is skipped as a known id, so nothing else would add it
-    // and a following fill must see this tap's ink as a wall
+    // and a following fill must see this tap's ink in its edge rebuild
     // First point goes out immediately so taps appear for everyone.
     this.api.send('stroke', {
       id: this.live.id, color: this.live.color, size, points: [pt],
@@ -755,7 +754,7 @@ export class FreeDrawUi {
     this.byId.set(id, s);
     this.strokes.push(s);
     this.strokePath(this.g, s, this.scale());
-    this.inkStroke(s); // ink + paper layers grow with the shape right away
+    this.inkStroke(s); // the shadow grows with the shape right away
     this.api.send('stroke', { id, color: s.color, size: s.size, points: pts });
   }
 
@@ -786,8 +785,8 @@ export class FreeDrawUi {
         if (!s || typeof s.id !== 'string' || this.byId.has(s.id)) return;
         this.byId.set(s.id, s);
         this.strokes.push(s);
-        if (s.pid !== this.api.me) this.drawStroke(this.g, s, this.scale());
-        if (!s.fill) this.inkStroke(s); // everyone's ink layer grows with the ink
+        this.drawStroke(this.g, s, this.scale()); // remote strokes and fills paint as they arrive
+        if (!s.fill) this.inkStroke(s); // the shadow grows with every stroke
         break;
       }
       case 'points': {
@@ -807,8 +806,8 @@ export class FreeDrawUi {
             from = p;
           }
         }
-        // The ink layer grows with every point batch, own strokes included,
-        // so a fill always sees the latest ink without waiting for a redraw.
+        // The ink shadow grows with every point batch, own strokes included,
+        // so a fill always rebuilds edges against the latest ink.
         let q = prev;
         for (const p of ev.pts) {
           this.inkSegment(s, q, p);
@@ -821,12 +820,12 @@ export class FreeDrawUi {
         const s = this.byId.get(ev.id);
         if (!s) return;
         if (s.fill) {
-          // Fills vanish: nothing replays against them.
+          // Fills vanish: the replay repaints the canvas without them.
           this.byId.delete(ev.id);
           this.strokes = this.strokes.filter((x) => x.id !== ev.id);
         } else {
-          // Walls become ghosts: invisible, but they keep bounding fills
-          // that were painted before the undo (see buildMask).
+          // Walls become ghosts: invisible, but fills seeded before the
+          // undo keep the shape they were painted with (see buildGhosts).
           s.ghost = true;
           s.undoneSeq = ev.seq || 0;
         }
