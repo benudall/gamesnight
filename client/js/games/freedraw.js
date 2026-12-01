@@ -8,9 +8,13 @@
 // from the local pointer immediately and their server echo is only merged
 // into the stroke mirror, so drawing never waits on the network.
 //
-// Flood fills run against an offscreen ink mask (alpha = stroke coverage,
+// Flood fills run against an offscreen ink layer (alpha = stroke coverage,
 // erase removes it), so a fill stops at the ink of ANY color — pale lines
-// are walls too — instead of guessing walls from pixel colors.
+// are walls too — instead of guessing walls from pixel colors. A fill paints
+// a separate paper layer UNDER that ink — flat color, replacing whatever was
+// there — and recomposites paper-then-ink onto the visible canvas, so
+// re-filling a region applies the new color as-is instead of stacking on
+// the previous fill.
 import { el, pipsRow } from './shared.js';
 
 const REF_WIDTH = 1000;
@@ -19,7 +23,7 @@ const FLUSH_MS = 90;
 const MIN_DIST = 0.0025;    // skip micro-moves: fewer points, same look
 const SIZE_MIN = 2;         // brush width range at the reference canvas
 const SIZE_MAX = 48;
-const FILL_WALL = 64;       // mask alpha >= this blocks a fill (~25% inked):
+const FILL_WALL = 64;       // ink alpha >= this blocks a fill (~25% inked):
                             // any stroke is a wall, pale or not, while the
                             // low bar keeps thin antialiased strokes un-leaky
 // The room palette plus pure black; white sits at the end as the eraser
@@ -45,8 +49,11 @@ export class FreeDrawUi {
     this.playerCount = 0;
     this.canvas = null;
     this.g = null;
-    this.mask = null;   // offscreen ink coverage (alpha) mirror of the canvas
-    this.mg = null;
+    this.ink = null;    // offscreen colored-ink layer; its alpha doubles as
+                        // the fill wall map (coverage, erase cuts it)
+    this.ig = null;
+    this.paper = null;  // offscreen layer under the ink, holding fills only
+    this.pg = null;
     this.resizeObs = null;
     this.colorBtns = new Map();
   }
@@ -62,8 +69,10 @@ export class FreeDrawUi {
     this.playerCount = 0;
     this.canvas = null;
     this.g = null;
-    this.mask = null;
-    this.mg = null;
+    this.ink = null;
+    this.ig = null;
+    this.paper = null;
+    this.pg = null;
     this.resizeObs = null;
   }
 
@@ -188,8 +197,10 @@ export class FreeDrawUi {
     this.root.appendChild(box);
 
     this.g = this.canvas.getContext('2d', { willReadFrequently: true });
-    this.mask = document.createElement('canvas');
-    this.mg = this.mask.getContext('2d', { willReadFrequently: true });
+    this.ink = document.createElement('canvas');
+    this.ig = this.ink.getContext('2d', { willReadFrequently: true });
+    this.paper = document.createElement('canvas');
+    this.pg = this.paper.getContext('2d', { willReadFrequently: true });
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(this.canvas);
     this.syncToolButtons();
@@ -251,8 +262,10 @@ export class FreeDrawUi {
     if (this.canvas.width === w && this.canvas.height === h) return;
     this.canvas.width = w;
     this.canvas.height = h;
-    this.mask.width = w;   // resizing clears the mask; redraw replays the ink
-    this.mask.height = h;
+    this.ink.width = w;    // resizing clears the layers; redraw replays them
+    this.ink.height = h;
+    this.paper.width = w;
+    this.paper.height = h;
     this.redraw();
   }
 
@@ -266,13 +279,16 @@ export class FreeDrawUi {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = CANVAS_BG;
     g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const mg = this.mg;
-    if (mg) {
-      // Rebuild the mask from scratch — stale ink must not wall off fills
-      // after an undo/drop/clear.
-      mg.setTransform(1, 0, 0, 1, 0, 0);
-      mg.globalCompositeOperation = 'source-over';
-      mg.clearRect(0, 0, this.mask.width, this.mask.height);
+    const ig = this.ig, pg = this.pg;
+    if (ig) {
+      // Rebuild both layers from scratch — stale ink must not wall off
+      // fills and stale fills must not survive an undo/drop/clear.
+      ig.setTransform(1, 0, 0, 1, 0, 0);
+      ig.globalCompositeOperation = 'source-over';
+      ig.clearRect(0, 0, this.ink.width, this.ink.height);
+      pg.setTransform(1, 0, 0, 1, 0, 0);
+      pg.globalCompositeOperation = 'source-over';
+      pg.clearRect(0, 0, this.paper.width, this.paper.height);
     }
     const scale = this.scale();
     for (const s of this.strokes) {
@@ -316,79 +332,115 @@ export class FreeDrawUi {
     this.strokePath(g, s, scale);
   }
 
-  // ---------- ink mask ----------
+  // ---------- ink + paper layers ----------
 
-  // The mask mirrors the strokes' visible ink as alpha: draw strokes paint
-  // opaque, erase strokes and white (paper-colored) strokes cut away — they
-  // look blank on the canvas, so they must not wall off fills — and fills
-  // never touch it (they only recolor pixels, so a filled region stays
-  // re-fillable with a new color).
+  // The ink layer holds the strokes' colored ink; its alpha mirrors stroke
+  // coverage and doubles as the fill wall map. Draw strokes paint opaque,
+  // erase strokes and white (paper-colored) strokes cut away — they must
+  // not wall off fills — and fills never touch it (they only repaint the
+  // paper under it, so a filled region stays re-fillable with a new color).
   inkStyle(s, scale) {
-    const mg = this.mg;
-    mg.strokeStyle = '#000';
-    mg.fillStyle = '#000';
-    mg.lineWidth = Math.max(1, s.size * scale);
-    mg.lineCap = 'round';
-    mg.lineJoin = 'round';
-    mg.globalCompositeOperation =
-      s.mode === 'erase' || s.color === CANVAS_BG ? 'destination-out' : 'source-over';
+    const ig = this.ig;
+    const cut = s.mode === 'erase' || s.color === CANVAS_BG;
+    ig.strokeStyle = ig.fillStyle = cut ? '#000' : (s.color || COLORS[0]);
+    ig.lineWidth = Math.max(1, s.size * scale);
+    ig.lineCap = 'round';
+    ig.lineJoin = 'round';
+    ig.globalCompositeOperation = cut ? 'destination-out' : 'source-over';
   }
 
-  // A whole stroke's ink, in draw order.
-  inkStroke(s) {
-    const mg = this.mg;
-    if (!mg || s.fill) return;
-    this.inkStyle(s, this.scale());
-    const X = (p) => p[0] * this.mask.width;
-    const Y = (p) => p[1] * this.mask.height;
-    if (s.pts.length === 1) {
-      mg.beginPath();
-      mg.arc(X(s.pts[0]), Y(s.pts[0]), mg.lineWidth / 2, 0, Math.PI * 2);
-      mg.fill();
+  // White strokes erase ink but paint the paper white (they read as the
+  // eraser); erase strokes cut both layers.
+  paperStyle(s, scale) {
+    const pg = this.pg;
+    pg.globalCompositeOperation = s.mode === 'erase' ? 'destination-out' : 'source-over';
+    pg.strokeStyle = pg.fillStyle = CANVAS_BG;
+    pg.lineWidth = Math.max(1, s.size * scale);
+    pg.lineCap = 'round';
+    pg.lineJoin = 'round';
+  }
+
+  // Dot-or-polyline geometry shared by the ink and paper layers.
+  strokeGeom(c, pts, w, h) {
+    const X = (p) => p[0] * w;
+    const Y = (p) => p[1] * h;
+    c.beginPath();
+    if (pts.length === 1) {
+      c.arc(X(pts[0]), Y(pts[0]), c.lineWidth / 2, 0, Math.PI * 2);
+      c.fill();
     } else {
-      mg.beginPath();
-      mg.moveTo(X(s.pts[0]), Y(s.pts[0]));
-      for (let i = 1; i < s.pts.length; i++) mg.lineTo(X(s.pts[i]), Y(s.pts[i]));
-      mg.stroke();
+      c.moveTo(X(pts[0]), Y(pts[0]));
+      for (let i = 1; i < pts.length; i++) c.lineTo(X(pts[i]), Y(pts[i]));
+      c.stroke();
     }
-    mg.globalCompositeOperation = 'source-over';
   }
 
-  // One segment (or dot) of ink — the mask grows with live point batches.
-  inkSegment(s, from, to) {
-    const mg = this.mg;
-    if (!mg) return;
-    this.inkStyle(s, this.scale());
-    const X = (p) => p[0] * this.mask.width;
-    const Y = (p) => p[1] * this.mask.height;
+  // One segment (or a dot when from/to coincide), same shared geometry.
+  segmentGeom(c, from, to, w, h) {
+    const X = (p) => p[0] * w;
+    const Y = (p) => p[1] * h;
+    c.beginPath();
     if (from && (from[0] !== to[0] || from[1] !== to[1])) {
-      mg.beginPath();
-      mg.moveTo(X(from), Y(from));
-      mg.lineTo(X(to), Y(to));
-      mg.stroke();
+      c.moveTo(X(from), Y(from));
+      c.lineTo(X(to), Y(to));
+      c.stroke();
     } else {
-      mg.beginPath();
-      mg.arc(X(to), Y(to), mg.lineWidth / 2, 0, Math.PI * 2);
-      mg.fill();
+      c.arc(X(to), Y(to), c.lineWidth / 2, 0, Math.PI * 2);
+      c.fill();
     }
-    mg.globalCompositeOperation = 'source-over';
   }
 
-  // Flood fill: scanline BFS over the mask's un-inked pixels (alpha below
-  // FILL_WALL) from the stroke's seed. One region found once, then painted
-  // in the fill color onto the visible canvas — including its antialiased
-  // rim, re-tinted by ink coverage so fills meet strokes without halos or
-  // chewed edges. Fills respect stroke order on live updates and redraws.
+  // A whole stroke's ink — and its paper paint for white/erase strokes —
+  // in draw order.
+  inkStroke(s) {
+    const ig = this.ig;
+    if (!ig || s.fill) return;
+    const scale = this.scale();
+    this.inkStyle(s, scale);
+    this.strokeGeom(ig, s.pts, this.ink.width, this.ink.height);
+    ig.globalCompositeOperation = 'source-over';
+    if (s.mode === 'erase' || s.color === CANVAS_BG) {
+      const pg = this.pg;
+      if (!pg) return;
+      this.paperStyle(s, scale);
+      this.strokeGeom(pg, s.pts, this.paper.width, this.paper.height);
+      pg.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  // One segment (or dot) of ink — the layers grow with live point batches.
+  inkSegment(s, from, to) {
+    const ig = this.ig;
+    if (!ig) return;
+    const scale = this.scale();
+    this.inkStyle(s, scale);
+    this.segmentGeom(ig, from, to, this.ink.width, this.ink.height);
+    ig.globalCompositeOperation = 'source-over';
+    if (s.mode === 'erase' || s.color === CANVAS_BG) {
+      const pg = this.pg;
+      if (!pg) return;
+      this.paperStyle(s, scale);
+      this.segmentGeom(pg, from, to, this.paper.width, this.paper.height);
+      pg.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  // Flood fill: scanline BFS over the ink layer's un-inked pixels (alpha
+  // below FILL_WALL) from the stroke's seed. One region found once, painted
+  // flat onto the paper layer, then that area recomposited onto the visible
+  // canvas as paper-then-ink — the ink's antialiased rim blends into the
+  // new color with no halos, and re-filling replaces the old color instead
+  // of stacking on it. Fills respect stroke order on live updates and
+  // redraws.
   paintFill(s) {
-    const g = this.g, mg = this.mg;
-    if (!g || !mg) return;
-    const w = this.mask.width, h = this.mask.height;
+    const g = this.g, ig = this.ig, pg = this.pg;
+    if (!g || !ig || !pg) return;
+    const w = this.ink.width, h = this.ink.height;
     if (!w || !h) return;
     const [fr, fg, fb] = hexToRgb(s.color || COLORS[0]);
-    const mimg = mg.getImageData(0, 0, w, h);
-    const md = mimg.data;
-    const alphaOf = (idx) => md[idx * 4 + 3];
-    const wall = (idx) => alphaOf(idx) >= FILL_WALL;
+    const iimg = ig.getImageData(0, 0, w, h);
+    const idata = iimg.data;
+    const wall = (idx) => idata[idx * 4 + 3] >= FILL_WALL;
     const sx = Math.min(w - 1, Math.max(0, Math.round(s.pts[0][0] * w)));
     const sy = Math.min(h - 1, Math.max(0, Math.round(s.pts[0][1] * h)));
     if (wall(sy * w + sx)) return; // seed sits on ink — nothing to fill
@@ -417,43 +469,64 @@ export class FreeDrawUi {
         x++; idx++;
       }
     }
-    // A pixel showing ink at coverage α over paper becomes ink α over the
-    // fill color: new = old + (fill − paper) · (1 − α). Exact without knowing
-    // the ink color — the stroke's antialiasing survives the fill.
-    const vimg = g.getImageData(0, 0, w, h);
-    const vd = vimg.data;
-    const dr = fr - 255, dg = fg - 255, db = fb - 255; // fill − paper
-    const tint = (idx) => {
-      const j = idx * 4;
-      const a = alphaOf(idx);
-      if (a === 255) return;
-      const t = (255 - a) / 255;
-      vd[j] = Math.min(255, Math.max(0, Math.round(vd[j] + dr * t)));
-      vd[j + 1] = Math.min(255, Math.max(0, Math.round(vd[j + 1] + dg * t)));
-      vd[j + 2] = Math.min(255, Math.max(0, Math.round(vd[j + 2] + db * t)));
-      vd[j + 3] = 255;
-    };
-    for (let i = 0; i < n; i++) tint(region[i]);
-    // Rim: partially-inked neighbors of the region get the same re-tint, so
-    // the boundary ramp blends into the fill instead of fringing.
-    for (let i = 0; i < n; i++) {
+    // Pull the boundary ramp into the fill: the 8-neighbourhood ring of the
+    // region — wall core and the diagonal-only ramp pixels the 4-connected
+    // scanline misses — gets paper painted under it too, so the recomposite
+    // shows ink over the fill color across the whole antialiased edge
+    // instead of ink over paper (halo) or paper (speckles).
+    const n0 = n;
+    for (let i = 0; i < n0; i++) {
       const idx = region[i];
       const x = idx % w, y = (idx / w) | 0;
       for (let dy = -1; dy <= 1; dy++) {
         const ny = y + dy;
         if (ny < 0 || ny >= h) continue;
         for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && dy === 0) continue;
+          if (!dx && !dy) continue;
           const nx = x + dx;
           if (nx < 0 || nx >= w) continue;
           const nIdx = ny * w + nx;
           if (seen[nIdx]) continue;
-          const a = alphaOf(nIdx);
-          if (a > 0 && a < 255) { seen[nIdx] = 1; tint(nIdx); }
+          seen[nIdx] = 1;
+          region[n++] = nIdx;
         }
       }
     }
-    g.putImageData(vimg, 0, 0);
+    // The fill paints its color flat onto the paper layer — replacing,
+    // not mixing with, whatever fill was there before. The ink above it is
+    // re-composited over the new color, so strokes keep their antialiased
+    // edges and a refill applies the selected color as-is.
+    const pimg = pg.getImageData(0, 0, w, h);
+    const pd = pimg.data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let i = 0; i < n; i++) {
+      const idx = region[i], j = idx * 4;
+      pd[j] = fr;
+      pd[j + 1] = fg;
+      pd[j + 2] = fb;
+      pd[j + 3] = 255;
+      const x = idx % w, y = (idx / w) | 0;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    pg.putImageData(pimg, 0, 0);
+    // Recomposite the touched area (+1px rim for the ink's antialiasing)
+    // onto the visible canvas: paper, then ink over it.
+    x0 = Math.max(0, x0 - 1);
+    y0 = Math.max(0, y0 - 1);
+    x1 = Math.min(w, x1 + 2);
+    y1 = Math.min(h, y1 + 2);
+    const bw = x1 - x0, bh = y1 - y0;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = CANVAS_BG;
+    g.fillRect(x0, y0, bw, bh);
+    g.drawImage(this.paper, x0, y0, bw, bh, x0, y0, bw, bh);
+    g.drawImage(this.ink, x0, y0, bw, bh, x0, y0, bw, bh);
+    g.restore();
   }
 
   // One segment (or a dot when from/to coincide) in a stroke's style.
@@ -515,6 +588,9 @@ export class FreeDrawUi {
     this.buffer = [];
     try { this.canvas.setPointerCapture(e.pointerId); } catch {}
     this.drawSegment(this.live, null, pt); // a tap is a dot
+    this.inkSegment(this.live, null, pt);  // ink the dot right away — the
+    // 'stroke' echo is skipped as a known id, so nothing else would add it
+    // and a following fill must see this tap's ink as a wall
     // First point goes out immediately so taps appear for everyone.
     this.api.send('stroke', {
       id: this.live.id, color: this.live.color, size, points: [pt],
@@ -571,7 +647,7 @@ export class FreeDrawUi {
         this.byId.set(s.id, s);
         this.strokes.push(s);
         if (s.pid !== this.api.me) this.drawStroke(this.g, s, this.scale());
-        if (!s.fill) this.inkStroke(s); // everyone's mask grows with the ink
+        if (!s.fill) this.inkStroke(s); // everyone's ink layer grows with the ink
         break;
       }
       case 'points': {
@@ -591,8 +667,8 @@ export class FreeDrawUi {
             from = p;
           }
         }
-        // The mask grows with every point batch, own strokes included, so a
-        // fill always sees the latest ink without waiting for a redraw.
+        // The ink layer grows with every point batch, own strokes included,
+        // so a fill always sees the latest ink without waiting for a redraw.
         let q = prev;
         for (const p of ev.pts) {
           this.inkSegment(s, q, p);
