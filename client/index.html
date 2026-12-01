@@ -11,24 +11,35 @@
   <div id="join-screen" class="screen">
     <form id="join-form" class="card">
       <h1>Games<span>Night</span></h1>
-      <p class="tagline">Grab a seat — the host has the invite code.</p>
+      <p class="tagline">Peer-to-peer — no server, no sign-up.</p>
+
+      <div id="mode-toggle" role="tablist" aria-label="Join or host">
+        <button type="button" id="mode-join" class="mode-btn selected" role="tab" aria-selected="true">Join a room</button>
+        <button type="button" id="mode-host" class="mode-btn" role="tab" aria-selected="false">Host a room</button>
+      </div>
 
       <label for="name-input">Your name</label>
       <input id="name-input" maxlength="16" autocomplete="off" placeholder="e.g. Sam" required autofocus>
 
-      <label for="code-input">Invite code</label>
-      <input id="code-input" class="code" maxlength="100" autocomplete="off" spellcheck="false"
-             placeholder="XXXX-XXXX-XXXX-XXX" required>
+      <div id="code-row">
+        <label for="code-input">Room code</label>
+        <input id="code-input" class="code" maxlength="7" autocomplete="off" spellcheck="false"
+               placeholder="XXX-XXX">
+      </div>
 
       <button id="connect-btn" type="submit">Join the party</button>
+      <button id="host-btn" type="submit" class="hidden">Start a room</button>
       <p id="join-status" class="status" role="status"></p>
-      <p class="hint">Hosting? Run the server on your machine — see HOSTING.md.</p>
+      <p class="hint">Hosting opens the room in your browser tab — keep it open while you play, and share the code.</p>
     </form>
   </div>
 
   <div id="game-screen" class="screen hidden">
     <header id="topbar">
       <span class="brand">Games<span class="accent">Night</span></span>
+      <button id="room-chip" class="hidden" type="button" title="Copy room code">
+        <span class="chip-label">Room</span> <span id="room-chip-code" class="code"></span>
+      </button>
       <div id="quit-vote" class="hidden"></div>
       <span id="conn-status"><span id="conn-dot" class="dot"></span><span id="conn-text"></span></span>
       <button id="settings-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-pop" title="Settings">

@@ -55,6 +55,19 @@ button:hover { filter: brightness(1.08); }
 .status.error { color: var(--danger); }
 .hint { margin: 14px 0 0; font-size: 12px; color: #5b6474; }
 
+/* join / host mode toggle */
+#mode-toggle {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 4px;
+  padding: 4px; border-radius: 11px; background: var(--panel-2); border: 1px solid #2a3040;
+}
+.mode-btn {
+  width: auto; margin: 0; padding: 9px 6px; border-radius: 8px; font-size: 13.5px;
+  background: transparent; color: var(--muted); font-weight: 600;
+}
+.mode-btn:hover { filter: none; color: var(--text); }
+.mode-btn.selected { background: var(--accent); color: #06281f; }
+#host-btn { background: var(--accent); }
+
 /* ---------- game screen ---------- */
 #game-screen { height: 100vh; display: grid; grid-template-rows: 52px 1fr; }
 #topbar {
@@ -63,6 +76,14 @@ button:hover { filter: brightness(1.08); }
 }
 .brand { font-weight: 800; font-size: 16px; }
 .brand .accent { color: var(--accent); }
+#room-chip {
+  width: auto; margin: 0; padding: 6px 12px; font-size: 13px; font-weight: 700;
+  background: rgba(6, 214, 160, 0.1); border: 1px solid rgba(6, 214, 160, 0.4);
+  color: var(--accent); display: flex; align-items: center; gap: 6px; cursor: pointer;
+}
+#room-chip:hover { filter: brightness(1.15); }
+#room-chip .chip-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+#room-chip .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 1.5px; }
 #conn-status { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
 .dot.ok { background: #2ecc71; }

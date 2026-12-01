@@ -12,7 +12,6 @@ import { el, selectControl, settingsScreen, standingsList, wordDisplay } from '.
 
 const REF_WIDTH = 1000;
 const CANVAS_BG = '#ffffff';
-const FLUSH_MS = 90;
 const MIN_DIST = 0.0025;
 const SIZE_MIN = 2;
 const SIZE_MAX = 48;
@@ -49,7 +48,7 @@ export class GuessThePicUi {
     this.pointerId = null;
     this.seq = 0;
     this.buffer = [];
-    this.flushTimer = null;
+    this.flushRaf = null;
     this.canvasTurn = null; // turnId the canvas currently shows
     this.feed = [];         // guess-feed entries, newest last
     this.shell = null;      // the live-phase shell, built once per session
@@ -916,13 +915,21 @@ export class GuessThePicUi {
   }
 
   startFlush() {
-    this.stopFlush();
-    this.flushTimer = setInterval(() => this.flush(), FLUSH_MS);
+    // rAF-paced: one flush per animation frame (~60 Hz) while a stroke is
+    // live, so remote viewers see near-continuous lines. rAF also stops
+    // ticking when the tab is hidden — buffered points flush on pointerup
+    // regardless.
+    if (this.flushRaf) return;
+    const loop = () => {
+      this.flush();
+      this.flushRaf = requestAnimationFrame(loop);
+    };
+    this.flushRaf = requestAnimationFrame(loop);
   }
 
   stopFlush() {
-    if (this.flushTimer) clearInterval(this.flushTimer);
-    this.flushTimer = null;
+    if (this.flushRaf) cancelAnimationFrame(this.flushRaf);
+    this.flushRaf = null;
   }
 
   flush() {

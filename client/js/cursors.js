@@ -114,7 +114,10 @@ export class CursorLayer {
 
 // Capture own pointer position on the board, send at most every 50ms when it moved.
 // Also drives the local self cursor (every event, no throttle) when a layer is given.
-export function attachCursorSender(boardEl, send, layer = null) {
+// `isActive` (optional) gates the network send — cursor messages stop while the
+// cursor layer is hidden (e.g. during games), so drawing traffic doesn't share
+// the channel with useless cursor spam.
+export function attachCursorSender(boardEl, send, layer = null, isActive = null) {
   let pending = null;
   let lastSent = 0;
   let lastX = -1;
@@ -130,6 +133,9 @@ export function attachCursorSender(boardEl, send, layer = null) {
 
   const step = () => {
     const now = performance.now();
+    if (pending && isActive && !isActive()) {
+      pending = null; // cursors hidden — drop without sending
+    }
     if (pending && now - lastSent >= 50) {
       const [x, y] = normalize(pending);
       if (Math.abs(x - lastX) > 0.001 || Math.abs(y - lastY) > 0.001) {

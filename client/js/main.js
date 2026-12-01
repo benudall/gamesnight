@@ -1,4 +1,4 @@
-import { decodeInvite, deriveUrl, formatCodeInput } from './invite.js';
+import { formatCodeInput, normalizeCode, isValidCode } from './invite.js';
 import { Net } from './net.js';
 import { CursorLayer, attachCursorSender } from './cursors.js';
 import { ChatUi } from './chat.js';
@@ -25,7 +25,7 @@ const endVoteBar = $('end-vote');
 const quitVoteBar = $('quit-vote');
 
 const players = new Map(); // id -> { id, name, color }
-const pings = new Map(); // id -> measured RTT in ms (from server 'pings' broadcasts)
+const pings = new Map(); // id -> measured RTT in ms (from host 'pings' broadcasts)
 let selfId = null;
 let roomCode = '';
 let lobbyState = null; // last `lobby` message: { games, votes }
@@ -34,14 +34,16 @@ let endedState = null; // last `ended` message: { game, votes } — results-scre
 let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
 let gameMeta = { turn: null, master: null }; // drives roster badges
 
-// Duplicated from server/src/room.js on purpose (no build step). Keep in sync.
+// Duplicated in client/js/host/room.js — keep in sync.
 const PALETTE = [
   '#e63946', '#f77f00', '#ffd166', '#06d6a0', '#118ab2', '#3a86ff',
   '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348',
 ];
 
 const cursors = new CursorLayer($('cursor-layer'));
-attachCursorSender(board, (msg) => net.send(msg), cursors);
+attachCursorSender(board, (msg) => net.send(msg), cursors, () =>
+  !cursorLayer.classList.contains('hidden'),
+);
 
 const chat = new ChatUi({
   logEl: $('chat-log'),
@@ -52,7 +54,7 @@ const chat = new ChatUi({
   onSend: (text) => net.send({ t: 'chat', text }),
 });
 
-const net = new Net({ onMessage, onStatus });
+const net = new Net({ onMessage, onStatus, onHosted });
 
 // ---------- lobby & game views ----------
 
@@ -292,10 +294,33 @@ $('leave-btn').addEventListener('click', () => {
   showJoin('');
 });
 
+// ---------- room code chip (host only) ----------
+
+const roomChip = $('room-chip');
+const roomChipCode = $('room-chip-code');
+
+function showRoomChip(code) {
+  roomChipCode.textContent = code;
+  roomChip.classList.remove('hidden');
+}
+
+function hideRoomChip() {
+  roomChip.classList.add('hidden');
+}
+
+roomChip.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(roomCode.replace(/-/g, ''));
+    toast('Room code copied');
+  } catch {
+    toast(roomCode); // clipboard blocked — at least show the code
+  }
+});
+
 // ---------- join flow ----------
 
 // Remember the player's identity so returning to the join screen (reload,
-// next session) prefills it. The color is the one the server last confirmed
+// next session) prefills it. The color is the one the host last confirmed
 // for us; on join we ask for it back (silently ignored if someone took it).
 const PROFILE_KEY = 'gamesnight.profile';
 
@@ -319,7 +344,7 @@ function saveProfile(patch) {
   } catch {} // private mode / quota — remembering is best-effort
 }
 
-// Persistent per-browser id sent with every hello: the server reattaches a
+// Persistent per-browser id sent with every hello: the host reattaches a
 // returning client to its previous player (same id + color), so votes and
 // game scores stay attributed to the same person across reconnects.
 const CLIENT_ID_KEY = 'gamesnight.clientId';
@@ -345,38 +370,66 @@ const rememberedProfile = loadProfile();
 if (rememberedProfile?.name) nameInput.value = rememberedProfile.name;
 if (rememberedProfile?.code) codeInput.value = formatCodeInput(rememberedProfile.code);
 
-$('join-form').addEventListener('submit', (e) => {
+$('join-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = nameInput.value.trim().slice(0, 16);
   if (!name) {
     joinError('Enter a name.');
     return;
   }
-  const raw = codeInput.value.trim();
-
-  // Power-user escape hatch: a full wss:// URL connects directly.
-  // The decoded invite-code address (which contains the host's IP) is never
-  // displayed — it is only used to connect.
-  let url;
-  if (/^wss?:\/\//i.test(raw)) {
-    url = raw;
-    roomCode = '';
-  } else {
-    const parsed = decodeInvite(raw);
-    if (!parsed) {
-      joinError("That invite code doesn't look right.");
-      return;
-    }
-    url = deriveUrl(parsed.ip, parsed.port);
-    roomCode = formatCodeInput(raw);
-  }
 
   resetSession();
   saveProfile({ name });
-  if (roomCode) saveProfile({ code: roomCode }); // raw ws:// URLs don't overwrite the remembered code
+
+  if (joinMode === 'host') {
+    // Hosting: no code needed — one is generated. Loading the game engine
+    // (word lists) can take a moment, so keep the join screen up until the
+    // room is actually open.
+    joinStatus.classList.remove('error');
+    joinStatus.textContent = 'Creating room…';
+    try {
+      await net.host({ name, clientId: getClientId() });
+      showGame();
+    } catch (err) {
+      joinError(err?.message || 'Could not start the room.');
+    }
+    return;
+  }
+
+  const code = normalizeCode(codeInput.value);
+  if (!isValidCode(code)) {
+    joinError('Enter the 6-character room code.');
+    return;
+  }
+  roomCode = formatCodeInput(code);
+  saveProfile({ code: roomCode });
   showGame();
-  net.connect(url, name, getClientId());
+  net.join({ code, name, clientId: getClientId() });
 });
+
+// ---------- join / host mode toggle ----------
+
+let joinMode = 'join';
+
+function setJoinMode(mode) {
+  joinMode = mode;
+  for (const [btn, active] of [
+    [$('mode-join'), mode === 'join'],
+    [$('mode-host'), mode === 'host'],
+  ]) {
+    btn.classList.toggle('selected', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  $('code-row').classList.toggle('hidden', mode === 'host');
+  codeInput.disabled = mode === 'host';
+  $('connect-btn').classList.toggle('hidden', mode === 'host');
+  $('host-btn').classList.toggle('hidden', mode !== 'host');
+  joinStatus.textContent = '';
+  joinStatus.classList.remove('error');
+}
+
+$('mode-join').addEventListener('click', () => setJoinMode('join'));
+$('mode-host').addEventListener('click', () => setJoinMode('host'));
 
 codeInput.addEventListener('input', () => {
   codeInput.value = formatCodeInput(codeInput.value);
@@ -392,6 +445,13 @@ function showJoin(message) {
   joinScreen.classList.remove('hidden');
   joinStatus.textContent = message || '';
   joinStatus.classList.toggle('error', Boolean(message));
+}
+
+// Host path: the room is open — display the code everywhere it matters.
+function onHosted(code) {
+  roomCode = formatCodeInput(code);
+  saveProfile({ code: roomCode });
+  showRoomChip(roomCode);
 }
 
 function showGame() {
@@ -410,9 +470,10 @@ function resetSession() {
   renderRoster();
   cursors.clear();
   chat.clear();
+  hideRoomChip();
 }
 
-// ---------- server messages ----------
+// ---------- host messages ----------
 
 function onMessage(msg) {
   switch (msg.t) {
@@ -450,7 +511,7 @@ function onMessage(msg) {
       renderRoster();
       if (!activeGame) renderLobby(); // playersCount changed
       if (msg.player.id !== selfId) cursors.ensure(msg.player.id, msg.player.name, msg.player.color);
-      break; // server sends a separate `system` message for the chat log
+      break; // host sends a separate `system` message for the chat log
     }
     case 'leave': {
       const p = players.get(msg.id);
@@ -551,10 +612,9 @@ function onMessage(msg) {
 
 // ---------- status & misc UI ----------
 
-function onStatus(state, delay) {
+function onStatus(state, delay, message) {
   if (state === 'failed') {
-    showJoin("Could not connect. Check the invite code and that the host's server is running. " +
-      "Hosting on this machine? Use the LOCAL code from the server console.");
+    showJoin(message || 'Could not connect.');
     return;
   }
   const label = {
