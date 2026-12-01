@@ -697,6 +697,7 @@ button:hover { filter: brightness(1.08); }
 }
 .fd-preview-dot { border-radius: 999px; flex: none; }
 .fd-preview-dot.outlined { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.fd-modes { display: flex; gap: 6px; flex-wrap: wrap; }
 .fd-tool {
   width: auto; margin: 0; padding: 7px 12px; font-size: 12.5px; font-weight: 600;
   background: transparent; color: var(--text);

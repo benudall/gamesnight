@@ -21,6 +21,7 @@ export const meta = {
 const BATCH_POINTS = 32;       // max points per stroke action
 const MAX_STROKE_POINTS = 600; // cap per stroke — a held-down pointer can't run away
 const MAX_TOTAL_POINTS = 5000; // rolling canvas: oldest strokes drop first
+const MAX_GHOST_POINTS = 5000; // undone/trimmed walls kept for fill replay
 const STROKE_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 
@@ -32,9 +33,12 @@ class FreeDraw {
   constructor(ctx) {
     this.ctx = ctx;
     this.phase = 'live';
-    this.strokes = [];     // confirmed strokes in draw order
+    this.strokes = [];     // confirmed strokes in draw order (incl. ghosts)
     this.byId = new Map(); // stroke id -> stroke
-    this.points = 0;       // total points across all strokes
+    this.points = 0;       // total points across visible strokes
+    this.undoes = 0;       // monotonic counter: ghosts/fills stamp it, so a
+                           // ghost bounds exactly the fills drawn before its undo
+    this.ghostPoints = 0;  // points stored in ghost walls
     this.clearVotes = new Map(); // playerId -> true (clear-the-canvas vote)
   }
 
@@ -70,8 +74,9 @@ class FreeDraw {
     const existing = this.byId.get(id);
     if (existing) {
       // Appending to a stroke already on the canvas — only its owner may,
-      // and the stroke keeps the color/size it was created with.
-      if (existing.pid !== player.id || existing.mode !== mode) return;
+      // and the stroke keeps the color/size it was created with. Ghosted
+      // (undone/trimmed) strokes are closed for good.
+      if (existing.pid !== player.id || existing.mode !== mode || existing.ghost) return;
       const room = MAX_STROKE_POINTS - existing.pts.length;
       const add = pts.slice(0, Math.max(0, room));
       if (!add.length) return;
@@ -91,9 +96,9 @@ class FreeDraw {
     this.trim();
   }
 
-  // Flood fill: stored as a marker stroke (seed point + color). Each client
-  // re-runs the fill on its own canvas pixels, so only a tiny marker is
-  // relayed; it replays in stroke order like any other stroke.
+  // Flood fill: stored as a marker stroke (seed point + color + undo stamp).
+  // Each client re-runs the fill on its own canvas pixels, so only a tiny
+  // marker is relayed; it replays in stroke order like any other stroke.
   fill(player, msg) {
     const seed = sanitizePoints([msg.pt]);
     if (!seed) return;
@@ -101,7 +106,7 @@ class FreeDraw {
     if (!id) return;
     const color = typeof msg.color === 'string' && COLOR_RE.test(msg.color) ? msg.color.toLowerCase() : null;
     if (!color || this.byId.has(id)) return; // fills are one-shot: no appends
-    const stroke = { id, pid: player.id, color, fill: true, pts: seed };
+    const stroke = { id, pid: player.id, color, fill: true, pts: seed, undoneSeq: this.undoes };
     this.strokes.push(stroke);
     this.byId.set(id, stroke);
     this.points += 1; // a fill stores just its seed point, so it is cheap
@@ -109,16 +114,26 @@ class FreeDraw {
     this.trim();
   }
 
-  // Remove the player's most recent stroke (others' art is untouchable).
+  // Undo the player's most recent visible stroke (others' art is untouchable).
+  // Wall strokes become ghosts: they stay in the replay, invisible, so fills
+  // painted against them keep their frozen shape — while fills seeded after
+  // the undo (stamped with a later undo counter) ignore them. Fills vanish
+  // entirely: nothing replays against a fill.
   undo(player) {
     for (let i = this.strokes.length - 1; i >= 0; i--) {
-      if (this.strokes[i].pid === player.id) {
-        const [s] = this.strokes.splice(i, 1);
+      const s = this.strokes[i];
+      if (s.pid !== player.id || s.ghost) continue;
+      if (s.fill) {
+        this.strokes.splice(i, 1);
         this.byId.delete(s.id);
-        this.points -= s.pts.length;
+        this.points -= 1;
         this.emit({ type: 'undo', id: s.id });
-        return;
+      } else {
+        s.ghost = true;
+        s.undoneSeq = ++this.undoes;
+        this.emit({ type: 'undo', id: s.id, seq: s.undoneSeq });
       }
+      return;
     }
   }
 
@@ -141,22 +156,42 @@ class FreeDraw {
     this.strokes = [];
     this.byId.clear();
     this.points = 0;
+    this.ghostPoints = 0;
     this.clearVotes.clear();
     this.emit({ type: 'clear' });
     this.emit({ type: 'clearVotes', votes: {} });
   }
 
   // Rolling canvas: once the cap is hit, oldest strokes fall off first so the
-  // canvas stays bounded no matter how long the session runs.
+  // canvas stays bounded no matter how long the session runs. Like undo,
+  // trimmed walls become ghosts so fills keep their frozen shape.
   trim() {
     const dropped = [];
-    while (this.points > MAX_TOTAL_POINTS && this.strokes.length > 1) {
-      const s = this.strokes.shift();
-      this.byId.delete(s.id);
+    let seq = 0;
+    while (this.points > MAX_TOTAL_POINTS) {
+      const s = this.strokes.find((x) => !x.ghost && !x.fill);
+      if (!s) break;
+      if (!seq) seq = ++this.undoes; // one stamp per trim batch
+      s.ghost = true;
+      s.undoneSeq = seq;
       this.points -= s.pts.length;
+      this.ghostPoints += s.pts.length;
       dropped.push(s.id);
     }
-    if (dropped.length) this.emit({ type: 'drop', ids: dropped });
+    // Ghost walls are cheap but not free: cap the pool, oldest out first.
+    // Fills bounded by a hardened ghost re-flood on replay — the price of a
+    // very long session.
+    const hardened = [];
+    while (this.ghostPoints > MAX_GHOST_POINTS) {
+      const g = this.strokes.find((x) => x.ghost);
+      if (!g) break;
+      this.strokes.splice(this.strokes.indexOf(g), 1);
+      this.byId.delete(g.id);
+      this.ghostPoints -= g.pts.length;
+      hardened.push(g.id);
+    }
+    if (dropped.length) this.emit({ type: 'drop', ids: dropped, seq });
+    if (hardened.length) this.emit({ type: 'gdrop', ids: hardened });
   }
 
   playerJoined() {} // joiners get the full canvas in their first view
@@ -175,6 +210,7 @@ class FreeDraw {
       game: meta.id,
       phase: this.phase,
       strokes: this.strokes,
+      undoes: this.undoes,
       playerCount: this.ctx.players().length,
       clearVotes: Object.fromEntries(this.clearVotes),
       turn: null,

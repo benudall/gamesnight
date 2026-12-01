@@ -131,7 +131,7 @@ test('freedraw: a stroke is capped at 600 points', () => {
   assert.ok(v[0] <= 1 && v[1] <= 1, 'points stay on the canvas');
 });
 
-test('freedraw: undo removes only your own last stroke', () => {
+test('freedraw: undo ghosts your own last stroke - it stays in the replay', () => {
   const h = makeSession(['p1', 'p2']);
   stroke(h, 'p1', 'p1-a', line(2), { color: '#e63946' });
   stroke(h, 'p2', 'p2-a', line(2, 0.2), { color: '#118ab2' });
@@ -141,15 +141,20 @@ test('freedraw: undo removes only your own last stroke', () => {
   const ev = lastEvent(h);
   assert.equal(ev.type, 'undo');
   assert.equal(ev.id, 'p1-b');
-  assert.deepEqual(h.s.view('p1').strokes.map((s) => s.pid), ['p1', 'p2'],
-    "p1's newest stroke is gone, p2 and p1's older stroke stay");
+  assert.equal(ev.seq, 1, 'ghost stamp for fill replay');
+  const strokes = h.s.view('p1').strokes;
+  assert.deepEqual(strokes.map((s) => s.id), ['p1-a', 'p2-a', 'p1-b'],
+    'ghosts stay in the stroke list, invisible but replayable');
+  assert.equal(strokes[2].ghost, true);
+  assert.equal(strokes[2].undoneSeq, 1);
 
+  h.s.action(P('p2'), { action: 'undo' }); // ghosts p2-a at seq 2
+  assert.equal(lastEvent(h).id, 'p2-a');
+  assert.equal(lastEvent(h).seq, 2);
   const before = h.events.length;
-  h.s.action(P('p2'), { action: 'undo' });
-  assert.equal(lastEvent(h).type, 'undo');
-  h.s.action(P('p2'), { action: 'undo' }); // nothing of theirs left
-  assert.equal(h.events.length, before + 1, 'undo with no own stroke is a no-op');
-  assert.equal(h.s.view('p1').strokes.length, 1);
+  h.s.action(P('p2'), { action: 'undo' }); // nothing visible of theirs left
+  h.s.action(P('p1'), { action: 'undo' }); // ghosts p1-a, still not a no-op
+  assert.equal(h.events.length, before + 1, 'ghosted strokes are skipped by undo');
 });
 
 test('freedraw: clear is a vote - it only fires when every player has voted', () => {
@@ -196,21 +201,24 @@ test('freedraw: a leaver\'s clear vote is dropped; the rest may then all have vo
   assert.deepEqual(h2.s.view('p1').clearVotes, {});
 });
 
-test('freedraw: the canvas rolls - oldest strokes drop once the point cap is hit', () => {
+test('freedraw: the canvas rolls - oldest strokes ghost out once the point cap is hit', () => {
   const h = makeSession(['p1']);
   for (let i = 0; i < 160; i++) { // 160 x 32 = 5120 points > 5000 cap
     stroke(h, 'p1', `p1-${i}`, line(32), { color: '#e63946' });
   }
   const drops = h.events.filter((e) => e.type === 'drop');
-  assert.ok(drops.length > 0, 'a drop event announces the trimmed strokes');
+  assert.ok(drops.length > 0, 'a drop event announces the ghosted strokes');
+  assert.equal(typeof drops[0].seq, 'number', 'drops carry the ghost stamp');
   const strokes = h.s.view('p1').strokes;
-  const total = strokes.reduce((n, s) => n + s.pts.length, 0);
+  const visible = strokes.filter((s) => !s.ghost);
+  const total = visible.reduce((n, s) => n + s.pts.length, 0);
   assert.ok(total <= 5000, `canvas bounded (got ${total})`);
-  assert.ok(!drops.at(-1).ids.includes(strokes.at(-1).id), 'the newest stroke survives');
-  // A point batch for a stroke that aged off must not resurrect or crash it.
+  assert.ok(strokes.some((s) => s.ghost), 'trimmed walls stay as ghosts for fill replay');
+  assert.ok(!drops.at(-1).ids.includes(visible.at(-1).id), 'the newest stroke survives');
+  // A point batch for a ghosted stroke is rejected, not resurrected.
   const before = h.events.length;
   stroke(h, 'p1', drops[0].ids[0], line(2), { color: '#e63946' });
-  assert.equal(h.events[before].type, 'stroke', 'treated as a fresh stroke, not an append');
+  assert.equal(h.events.length, before, 'ghost strokes are closed for appends');
 });
 
 test('freedraw: a fill is stored as a seed marker and broadcast like a stroke', () => {
@@ -248,15 +256,27 @@ test('freedraw: malformed fills are dropped, and a fill id is one-shot', () => {
   assert.equal(h.s.view('p1').strokes[0].pts.length, 1);
 });
 
-test('freedraw: undo removes a fill like any other stroke', () => {
+test('freedraw: undo removes a fill entirely; walls it drew against become ghosts', () => {
   const h = makeSession(['p1']);
   stroke(h, 'p1', 'p1-a', line(2), { color: '#e63946' });
   fill(h, 'p1', 'p1-f', [0.5, 0.5], '#118ab2');
-  h.s.action(P('p1'), { action: 'undo' });
+  assert.equal(h.s.view('p1').strokes[1].undoneSeq, 0, 'fills stamp the undo counter at birth');
+
+  h.s.action(P('p1'), { action: 'undo' }); // newest own stroke = the fill
   const ev = lastEvent(h);
   assert.equal(ev.type, 'undo');
-  assert.equal(ev.id, 'p1-f', 'the newest own stroke — here the fill — goes first');
+  assert.equal(ev.id, 'p1-f');
+  assert.equal(ev.seq, undefined, 'fill undo carries no ghost stamp');
   assert.deepEqual(h.s.view('p1').strokes.map((s) => s.id), ['p1-a']);
+
+  h.s.action(P('p1'), { action: 'undo' }); // the wall ghosts
+  assert.equal(lastEvent(h).seq, 1);
+  assert.equal(h.s.view('p1').strokes[0].ghost, true,
+    'the wall stays as a ghost so the fill keeps its frozen shape on replay');
+
+  fill(h, 'p1', 'p1-g', [0.2, 0.2], '#e63946');
+  assert.equal(h.s.view('p1').strokes.at(-1).undoneSeq, 1,
+    'fills seeded after the undo stamp a later counter - the ghost no longer bounds them');
 });
 
 test('freedraw: resync asks the manager for fresh views', () => {

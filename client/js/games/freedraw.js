@@ -39,8 +39,10 @@ export class FreeDrawUi {
     this.api = api;
     this.strokes = [];   // mirror of the server's stroke list, in draw order
     this.byId = new Map();
-    this.tool = { color: api.colorOf(api.me) || COLORS[0], size: 10 };
+    this.tool = { color: api.colorOf(api.me) || COLORS[0], size: 10, mode: 'brush' };
     this.live = null;    // stroke being drawn right now { id, …, pts }
+    this.shape = null;   // shape drag in progress { mode, start, cur }
+    this.previewBase = null; // canvas snapshot under the shape preview
     this.pointerId = null;
     this.seq = 0;
     this.buffer = [];    // live-stroke points waiting to be sent
@@ -49,9 +51,12 @@ export class FreeDrawUi {
     this.playerCount = 0;
     this.canvas = null;
     this.g = null;
-    this.ink = null;    // offscreen colored-ink layer; its alpha doubles as
-                        // the fill wall map (coverage, erase cuts it)
+    this.ink = null;    // offscreen colored-ink layer (patch source for fills)
     this.ig = null;
+    this.mask = null;   // scratch wall map: rebuilt per fill from the stroke
+                        // list, ghost-aware, so fills replay deterministically
+    this.mg = null;
+    this.seqSeen = 0;   // highest undo/trim stamp seen (server undo counter)
     this.paper = null;  // offscreen layer under the ink, holding fills only
     this.pg = null;
     this.resizeObs = null;
@@ -65,12 +70,17 @@ export class FreeDrawUi {
     this.strokes = [];
     this.byId.clear();
     this.live = null;
+    this.shape = null;
+    this.previewBase = null;
     this.clearVotes = {};
     this.playerCount = 0;
     this.canvas = null;
     this.g = null;
     this.ink = null;
     this.ig = null;
+    this.mask = null;
+    this.mg = null;
+    this.seqSeen = 0;
     this.paper = null;
     this.pg = null;
     this.resizeObs = null;
@@ -80,6 +90,7 @@ export class FreeDrawUi {
     if (!this.canvas) this.buildShell();
     this.strokes = Array.isArray(state.strokes) ? state.strokes : [];
     this.byId = new Map(this.strokes.map((s) => [s.id, s]));
+    if (state.undoes) this.seqSeen = Math.max(this.seqSeen, state.undoes);
     this.playerCount = state.playerCount || 0;
     this.clearVotes = state.clearVotes || {};
     this.updateClearUi();
@@ -101,7 +112,7 @@ export class FreeDrawUi {
     this.canvas.addEventListener('pointerdown', (e) => this.onDown(e));
     this.canvas.addEventListener('pointermove', (e) => this.onMove(e));
     this.canvas.addEventListener('pointerup', (e) => this.onUp(e));
-    this.canvas.addEventListener('pointercancel', (e) => this.onUp(e));
+    this.canvas.addEventListener('pointercancel', (e) => this.onCancel(e));
     wrap.appendChild(this.canvas);
     box.appendChild(wrap);
 
@@ -163,13 +174,26 @@ export class FreeDrawUi {
     preview.appendChild(this.previewDot);
     row2.append(preview, this.sizeSlider, this.sizeVal);
 
-    // Flood fill: a toggle; while active, a tap floods the tapped area.
-    this.fillBtn = el('button', 'fd-tool', '🪣 Fill');
-    this.fillBtn.type = 'button';
-    this.fillBtn.title = 'Flood-fill: tap an area to fill it with the selected color';
-    this.fillBtn.setAttribute('aria-label', 'Flood fill tool');
-    this.fillBtn.addEventListener('click', () => this.setTool({ fill: !this.tool.fill }));
-    row2.appendChild(this.fillBtn);
+    // Tool mode group: one active tool, selectable between brush / fill /
+    // line / square / circle.
+    const modes = el('div', 'fd-modes');
+    this.modeBtns = new Map();
+    for (const [mode, label, title] of [
+      ['brush', '🖌', 'Brush: draw freehand'],
+      ['fill', '🪣', 'Fill: tap an area to flood it with the selected color'],
+      ['line', '╱', 'Line: drag from one point to another'],
+      ['square', '▭', 'Square: drag corner to corner'],
+      ['circle', '◯', 'Circle: drag corner to corner, like the square — the shape fills the dragged box'],
+    ]) {
+      const b = el('button', 'fd-tool', label);
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('aria-label', mode + ' tool');
+      b.addEventListener('click', () => this.setTool({ mode }));
+      this.modeBtns.set(mode, b);
+      modes.appendChild(b);
+    }
+    row2.appendChild(modes);
 
     const undoBtn = el('button', 'fd-tool', '↩ Undo');
     undoBtn.type = 'button';
@@ -193,7 +217,7 @@ export class FreeDrawUi {
     box.appendChild(bar);
 
     box.appendChild(el('p', 'fd-hint',
-      'Draw with mouse or finger — strokes are shared live · 🪣 Fill floods the area under a tap · Clear wipes the canvas once every player votes for it · enable "Show cursors in games" to see who is drawing where'));
+      'Pick a tool — brush, fill, line, square or circle — and draw together live · Clear wipes the canvas once every player votes for it · enable "Show cursors in games" to see who is drawing where'));
     this.root.appendChild(box);
 
     this.g = this.canvas.getContext('2d', { willReadFrequently: true });
@@ -201,6 +225,8 @@ export class FreeDrawUi {
     this.ig = this.ink.getContext('2d', { willReadFrequently: true });
     this.paper = document.createElement('canvas');
     this.pg = this.paper.getContext('2d', { willReadFrequently: true });
+    this.mask = document.createElement('canvas');
+    this.mg = this.mask.getContext('2d', { willReadFrequently: true });
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(this.canvas);
     this.syncToolButtons();
@@ -232,8 +258,9 @@ export class FreeDrawUi {
   syncToolButtons() {
     for (const [c, b] of this.colorBtns) b.classList.toggle('selected', this.tool.color === c);
     this.customBtn.classList.toggle('selected', this.tool.color === this.customColor);
-    this.fillBtn.classList.toggle('selected', !!this.tool.fill);
-    if (this.canvas) this.canvas.style.cursor = this.tool.fill ? 'crosshair' : '';
+    const mode = this.tool.mode || 'brush';
+    for (const [m, b] of this.modeBtns) b.classList.toggle('selected', m === mode);
+    if (this.canvas) this.canvas.style.cursor = mode === 'brush' ? '' : 'crosshair';
     this.updateSizeUi();
   }
 
@@ -266,6 +293,8 @@ export class FreeDrawUi {
     this.ink.height = h;
     this.paper.width = w;
     this.paper.height = h;
+    this.mask.width = w;
+    this.mask.height = h;
     this.redraw();
   }
 
@@ -293,7 +322,8 @@ export class FreeDrawUi {
     const scale = this.scale();
     for (const s of this.strokes) {
       if (s.fill) this.paintFill(s);
-      else { this.strokePath(g, s, scale); this.inkStroke(s); }
+      else if (!s.ghost) { this.strokePath(g, s, scale); this.inkStroke(s); }
+      // ghosts: invisible — they only live on inside buildMask
     }
   }
 
@@ -425,7 +455,39 @@ export class FreeDrawUi {
     }
   }
 
-  // Flood fill: scanline BFS over the ink layer's un-inked pixels (alpha
+  // Rebuild the wall map for a fill: replay every earlier stroke's ink onto
+  // the scratch mask — visible strokes, plus ghosts that were still on the
+  // canvas when this fill was seeded (their undo stamp is newer than the
+  // fill's). Deterministic, so every client replays a fill into the exact
+  // same region no matter when they joined or what was undone since.
+  buildMask(s) {
+    const mg = this.mg;
+    if (!mg) return null;
+    const w = this.mask.width, h = this.mask.height;
+    if (!w || !h) return null;
+    mg.setTransform(1, 0, 0, 1, 0, 0);
+    mg.globalCompositeOperation = 'source-over';
+    mg.clearRect(0, 0, w, h);
+    const scale = this.scale();
+    for (const t of this.strokes) {
+      if (t === s) break; // a fill replays against everything before it
+      if (t.fill) continue; // fills leave no walls
+      if (t.ghost && !(t.undoneSeq > s.undoneSeq)) continue; // undone before the fill
+      mg.strokeStyle = mg.fillStyle = '#000';
+      mg.lineWidth = Math.max(1, t.size * scale);
+      mg.lineCap = 'round';
+      mg.lineJoin = 'round';
+      mg.globalCompositeOperation =
+        t.mode === 'erase' || t.color === CANVAS_BG ? 'destination-out' : 'source-over';
+      this.strokeGeom(mg, t.pts, w, h);
+    }
+    mg.globalCompositeOperation = 'source-over';
+    const img = mg.getImageData(0, 0, w, h);
+    const data = img.data;
+    return (idx) => data[idx * 4 + 3] >= FILL_WALL;
+  }
+
+  // Flood fill: scanline BFS over the wall map's un-inked pixels (alpha
   // below FILL_WALL) from the stroke's seed. One region found once, painted
   // flat onto the paper layer, then that area recomposited onto the visible
   // canvas as paper-then-ink — the ink's antialiased rim blends into the
@@ -438,9 +500,8 @@ export class FreeDrawUi {
     const w = this.ink.width, h = this.ink.height;
     if (!w || !h) return;
     const [fr, fg, fb] = hexToRgb(s.color || COLORS[0]);
-    const iimg = ig.getImageData(0, 0, w, h);
-    const idata = iimg.data;
-    const wall = (idx) => idata[idx * 4 + 3] >= FILL_WALL;
+    const wall = this.buildMask(s); // ghost-aware wall map, fresh per fill
+    if (!wall) return;
     const sx = Math.min(w - 1, Math.max(0, Math.round(s.pts[0][0] * w)));
     const sy = Math.min(h - 1, Math.max(0, Math.round(s.pts[0][1] * h)));
     if (wall(sy * w + sx)) return; // seed sits on ink — nothing to fill
@@ -560,20 +621,31 @@ export class FreeDrawUi {
   }
 
   onDown(e) {
-    if (this.live || !this.g) return;
+    if (this.live || this.shape || !this.g) return;
     e.preventDefault();
     const pt = this.pointOf(e);
     if (!pt) return;
     this.seq += 1;
-    if (this.tool.fill) {
+    const mode = this.tool.mode || 'brush';
+    if (mode === 'fill') {
       // A fill is instant: mirror it locally (the server echo is skipped via
-      // byId) and send the seed marker; there is no drag to stream.
+      // byId) and send the seed marker; there is no drag to stream. The undo
+      // stamp is the latest one seen, matching what the server will store.
       const id = `${this.api.me}-${this.seq}`;
-      const s = { id, pid: this.api.me, color: this.tool.color, fill: true, pts: [pt] };
+      const s = { id, pid: this.api.me, color: this.tool.color, fill: true, pts: [pt], undoneSeq: this.seqSeen };
       this.byId.set(id, s);
       this.strokes.push(s);
       this.paintFill(s);
       this.api.send('fill', { id, pt, color: s.color });
+      return;
+    }
+    if (mode !== 'brush') {
+      // Shapes preview locally during the drag and commit as one stroke on
+      // release — they are ordinary point strokes server-side.
+      this.shape = { mode, start: pt, cur: null };
+      this.pointerId = e.pointerId;
+      this.previewBase = this.g.getImageData(0, 0, this.canvas.width, this.canvas.height);
+      try { this.canvas.setPointerCapture(e.pointerId); } catch {}
       return;
     }
     const size = this.tool.size;
@@ -599,6 +671,18 @@ export class FreeDrawUi {
   }
 
   onMove(e) {
+    if (this.shape) {
+      if (e.pointerId !== this.pointerId) return;
+      const pt = this.pointOf(e);
+      if (!pt) return;
+      this.shape.cur = pt;
+      this.g.putImageData(this.previewBase, 0, 0);
+      this.strokePath(this.g, {
+        color: this.tool.color, size: this.tool.size,
+        pts: this.shapePoints(this.shape.mode, this.shape.start, pt),
+      }, this.scale());
+      return;
+    }
     if (!this.live || e.pointerId !== this.pointerId) return;
     const pt = this.pointOf(e);
     if (!pt) return;
@@ -611,12 +695,68 @@ export class FreeDrawUi {
   }
 
   onUp(e) {
+    if (this.shape) {
+      if (e.pointerId !== this.pointerId) return;
+      const { mode, start, cur } = this.shape;
+      this.endShape();
+      this.commitShape(mode, start, cur || start);
+      return;
+    }
     if (!this.live || e.pointerId !== this.pointerId) return;
     this.flush();
     this.live = null;
     this.pointerId = null;
     this.stopFlush();
     try { this.canvas.releasePointerCapture(e.pointerId); } catch {}
+  }
+
+  // A cancelled drag (browser gesture took over) discards the shape.
+  onCancel(e) {
+    if (!this.shape || e.pointerId !== this.pointerId) return;
+    this.endShape();
+  }
+
+  endShape() {
+    const pid = this.pointerId;
+    if (this.previewBase) this.g.putImageData(this.previewBase, 0, 0);
+    this.previewBase = null;
+    this.shape = null;
+    this.pointerId = null;
+    try { this.canvas.releasePointerCapture(pid); } catch {}
+  }
+
+  // Shape geometry in normalized stroke points — server-side these are
+  // ordinary strokes, so sharing, undo, ghosts and fills all apply as-is.
+  shapePoints(mode, a, b) {
+    const q = (p) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000];
+    if (mode === 'line') return [q(a), q(b)];
+    if (mode === 'square') return [q(a), q([b[0], a[1]]), q(b), q([a[0], b[1]]), q(a)];
+    // Ellipse inscribed in the drag box, corner to corner like the square.
+    // Generated in device pixels first — normalized coords would stretch it
+    // by the canvas aspect and always render an oval.
+    const w = this.canvas.width, h = this.canvas.height;
+    const cx = ((a[0] + b[0]) / 2) * w, cy = ((a[1] + b[1]) / 2) * h;
+    const rx = (Math.abs(b[0] - a[0]) / 2) * w, ry = (Math.abs(b[1] - a[1]) / 2) * h;
+    const pts = [];
+    for (let i = 0; i <= 28; i++) {
+      const t = (i / 28) * 2 * Math.PI;
+      pts.push(q([(cx + rx * Math.cos(t)) / w, (cy + ry * Math.sin(t)) / h]));
+    }
+    return pts;
+  }
+
+  commitShape(mode, a, b) {
+    if (!this.g) return;
+    let pts = this.shapePoints(mode, a, b);
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.004) pts = [pts[0]]; // a tap is a dot
+    this.seq += 1;
+    const id = `${this.api.me}-${this.seq}`;
+    const s = { id, pid: this.api.me, color: this.tool.color, size: this.tool.size, pts };
+    this.byId.set(id, s);
+    this.strokes.push(s);
+    this.strokePath(this.g, s, this.scale());
+    this.inkStroke(s); // ink + paper layers grow with the shape right away
+    this.api.send('stroke', { id, color: s.color, size: s.size, points: pts });
   }
 
   startFlush() {
@@ -652,7 +792,7 @@ export class FreeDrawUi {
       }
       case 'points': {
         const s = this.byId.get(ev.id);
-        if (!s || !Array.isArray(ev.pts) || !ev.pts.length) {
+        if (!s || s.ghost || !Array.isArray(ev.pts) || !ev.pts.length) {
           // Stroke unknown here (missed event, or it aged off the canvas
           // mid-draw) — ask for a fresh full view instead of guessing.
           if (!s) this.api.send('resync');
@@ -677,9 +817,19 @@ export class FreeDrawUi {
         break;
       }
       case 'undo': {
-        if (!this.byId.has(ev.id)) return;
-        this.byId.delete(ev.id);
-        this.strokes = this.strokes.filter((x) => x.id !== ev.id);
+        if (ev.seq) this.seqSeen = Math.max(this.seqSeen, ev.seq);
+        const s = this.byId.get(ev.id);
+        if (!s) return;
+        if (s.fill) {
+          // Fills vanish: nothing replays against them.
+          this.byId.delete(ev.id);
+          this.strokes = this.strokes.filter((x) => x.id !== ev.id);
+        } else {
+          // Walls become ghosts: invisible, but they keep bounding fills
+          // that were painted before the undo (see buildMask).
+          s.ghost = true;
+          s.undoneSeq = ev.seq || 0;
+        }
         this.redraw();
         break;
       }
@@ -699,9 +849,22 @@ export class FreeDrawUi {
       case 'drop': {
         const ids = new Set(Array.isArray(ev.ids) ? ev.ids : []);
         if (!ids.size) return;
-        this.strokes = this.strokes.filter((x) => !ids.has(x.id));
-        for (const id of ids) this.byId.delete(id);
+        if (ev.seq) this.seqSeen = Math.max(this.seqSeen, ev.seq);
+        // Trimmed walls ghost out like undone ones: invisible, still bounding
+        // fills drawn before the trim.
+        for (const x of this.strokes) {
+          if (ids.has(x.id)) { x.ghost = true; x.undoneSeq = ev.seq || 0; }
+        }
         this.redraw();
+        break;
+      }
+      case 'gdrop': {
+        // Ancient ghosts leave the replay pool entirely; nothing visible
+        // changes, only future replays stop counting them.
+        const gone = new Set(Array.isArray(ev.ids) ? ev.ids : []);
+        if (!gone.size) return;
+        this.strokes = this.strokes.filter((x) => !gone.has(x.id));
+        for (const id of gone) this.byId.delete(id);
         break;
       }
       default:
