@@ -12,6 +12,7 @@ import { MafiaUi } from './mafia.js';
 import { ImposterUi } from './imposter.js';
 import { GridRushUi } from './gridrush.js';
 import { FreeDrawUi } from './freedraw.js';
+import { GuessThePicUi } from './guessthepic.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -26,4 +27,5 @@ export const GAME_UIS = {
   imposter: ImposterUi,
   gridrush: GridRushUi,
   freedraw: FreeDrawUi,
+  guessthepic: GuessThePicUi,
 };

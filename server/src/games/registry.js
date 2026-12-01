@@ -13,8 +13,9 @@ import * as mafia from './mafia.js';
 import * as imposter from './imposter.js';
 import * as gridrush from './gridrush.js';
 import * as freedraw from './freedraw.js';
+import * as guessthepic from './guessthepic.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, imposter, gridrush, freedraw];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, imposter, gridrush, freedraw, guessthepic];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 
