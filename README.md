@@ -58,7 +58,7 @@ Open two tabs on http://localhost:8080 — host in one, join with the code in th
 
 **Failure modes**
 
-- Host tab closes → the room is gone; joiners see "Lost the host." and can rejoin once someone re-hosts with a new code.
+- Host tab closes → the lowest-id live player automatically takes over as host in the same room (same code): roster, chat history, lobby votes and results-screen votes survive; a round that was running is cancelled back to the lobby (game sessions can't migrate — private state lives only in the host's memory).
 - Joiner tab reload / network blip → auto-reconnect with backoff; the host keeps their seat, color and votes (keyed by a persistent browser id).
 - A peer that stops answering pings for 15 s is dropped by the host.
 

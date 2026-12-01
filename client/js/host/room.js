@@ -78,7 +78,9 @@ export class Room {
   }
 
   publicPlayer(p) {
-    return { id: p.id, name: p.name, color: p.color };
+    // peerId rides along so joiners can map player ids to transport peers
+    // (needed for host hand-off election + the successor's send targets).
+    return { id: p.id, name: p.name, color: p.color, peerId: p.peerId ?? null };
   }
 
   roster() {

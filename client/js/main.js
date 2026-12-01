@@ -1,5 +1,6 @@
 import { formatCodeInput, normalizeCode, isValidCode } from './invite.js';
 import { Net } from './net.js';
+import { HostShadow } from './shadow.js';
 import { CursorLayer, attachCursorSender } from './cursors.js';
 import { ChatUi } from './chat.js';
 import { LobbyUi } from './lobby.js';
@@ -40,6 +41,10 @@ const PALETTE = [
   '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348',
 ];
 
+// Every joiner mirrors the host's broadcasts; on host loss the elected
+// successor promotes this shadow to a real host core (same room, same code).
+const shadow = new HostShadow();
+
 const cursors = new CursorLayer($('cursor-layer'));
 attachCursorSender(board, (msg) => net.send(msg), cursors, () =>
   !cursorLayer.classList.contains('hidden'),
@@ -54,7 +59,7 @@ const chat = new ChatUi({
   onSend: (text) => net.send({ t: 'chat', text }),
 });
 
-const net = new Net({ onMessage, onStatus, onHosted });
+const net = new Net({ onMessage, onStatus, onHosted, shadow });
 
 // ---------- lobby & game views ----------
 
@@ -464,6 +469,7 @@ function resetSession() {
   pings.clear();
   selfId = null;
   lobbyState = null;
+  shadow.reset();
   setSettingsOpen(false);
   destroyGame();
   showLobbyView();
@@ -476,6 +482,7 @@ function resetSession() {
 // ---------- host messages ----------
 
 function onMessage(msg) {
+  shadow.apply(msg); // joiners mirror the room for host hand-off
   switch (msg.t) {
     case 'welcome': {
       selfId = msg.you;

@@ -37,7 +37,7 @@ Player C (browser, GitHub Pages) ──┘        (signaling: public nostr relay
 
 The **host player is a player like any other**: their outbound "socket" is a loopback into the local message handler, so `main.js` is identical for host and joiners — the host UI just also gets the room-code chip and the Host button.
 
-Failure semantics: the host tab closing ends the room (state exists only there). Joiners auto-reconnect with backoff; if no room answers the code, they get "No room answered that code". The host dropping a silent peer (3 missed pings) broadcasts `leave` like the old server did.
+Failure semantics: joiners mirror the host's broadcasts into a `HostShadow` (shadow.js). When the host peer disappears, the lowest-id live player is elected (deterministic, self-healing with re-election on timeout) and promotes its shadow to a real HostCore **in the same Trystero room** — same code, no re-join. Roster, chat history, lobby votes and results votes survive; a running round is cancelled to the lobby (sessions hold private state — hole cards, secret words — that joiners never see, so sessions can't migrate). Everyone switches to the new host on its `adopted` announcement. If no room answers the code (everyone gone), joiners get the usual failure message. The host dropping a silent peer (3 missed pings) broadcasts `leave` like the old server did.
 
 ## 3. Protocol
 
@@ -69,4 +69,4 @@ Manual e2e: two devices on different networks, host + join, cursors + chat + a f
 
 ## 7. Roadmap ideas
 
-TURN fallback for symmetric NAT · host hand-off when the host tab closes (deterministic peer election + state snapshot) · optional PIN gate on codes · signed messages via the Trystero roles plugin · spectator mode.
+TURN fallback for symmetric NAT · optional PIN gate on codes · signed messages via the Trystero roles plugin · spectator mode · mid-game state migration (needs per-game serialize/deserialize).

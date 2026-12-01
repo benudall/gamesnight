@@ -27,19 +27,24 @@ import { loadAll } from './data.js';
 // A peer whose pings fail this many consecutive ticks (5 s apart) is dropped.
 const MAX_MISSED_PINGS = 3;
 
-export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true }) {
+export async function startHost({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null }) {
   await loadAll(); // dictionary + word packs must exist before games run
-  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer });
+  return new HostCore({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers, joinAsPlayer, adopt });
 }
 
 class HostCore {
-  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true }) {
+  constructor({ name, clientId, sendTo, onMessage, pingPeer, maxPlayers = 12, joinAsPlayer = true, adopt = null }) {
     this.sendTo = sendTo;
     this.pingPeer = pingPeer;
     this.onMessage = onMessage; // local loopback: the host player's "socket"
     this.room = new Room({ maxPlayers });
     this.games = new GameManager({ room: this.room });
     this.byPeer = new Map(); // trystero peerId -> player
+
+    if (adopt) {
+      this.adopt_(adopt);
+      return;
+    }
 
     // The host player itself (tests host without playing). Its outbound
     // "socket" is the loopback, so broadcasts (which call every player's
@@ -49,9 +54,77 @@ class HostCore {
     if (joinAsPlayer) {
       this.self = this.room.add(name, (obj) => onMessage(obj), clientId);
       attachLimits(this.self);
-      onMessage({ t: 'welcome', you: this.self.id, players: this.room.roster(), chat: this.room.chat });
+      onMessage({
+        t: 'welcome',
+        you: this.self.id,
+        hostId: this.self.id,
+        players: this.room.roster(),
+        chat: this.room.chat,
+      });
       this.games.onPlayerJoined(this.self); // hands the host the lobby (or a running game)
     }
+  }
+
+  // Host hand-off: rebuild the room from a joiner's shadow snapshot (see
+  // shadow.js). Players keep their ids, colors and send targets; lobby votes
+  // and results-screen votes are restored. A round that was running is
+  // cancelled — sessions can't migrate (private state lives only in the old
+  // host's memory).
+  adopt_(adopt) {
+    let maxId = 0;
+    for (const p of adopt.players) {
+      if (p.id === adopt.oldHostId) continue; // the departed host is gone
+      const isSelf = p.id === adopt.selfId;
+      const player = {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        send: isSelf ? (obj) => this.onMessage(obj) : (obj) => this.sendTo(p.peerId, obj),
+        clientId: null,
+        peerId: isSelf ? null : p.peerId,
+      };
+      this.room.players.set(p.id, player);
+      if (!isSelf && p.peerId) this.byPeer.set(p.peerId, player);
+      attachLimits(player);
+      const n = parseInt(String(p.id).slice(1), 10);
+      if (Number.isFinite(n)) maxId = Math.max(maxId, n);
+    }
+    this.room.nextId = maxId + 1;
+    this.self = this.room.players.get(adopt.selfId);
+    this.room.chat = adopt.chat.slice(-this.room.chatHistoryLimit);
+
+    // Replay the phase the room was in (votes included; a live game degrades
+    // to the lobby).
+    if (adopt.phase === 'ended') {
+      this.games.phase = 'ended';
+      this.games.lastGameId = adopt.lastGameId;
+      this.games.endVotes = new Map(Object.entries(adopt.endVotes));
+    } else {
+      this.games.phase = 'lobby';
+      this.games.votes = new Map(Object.entries(adopt.votes));
+    }
+    // The departed host no longer counts toward any vote.
+    this.games.votes.delete(adopt.oldHostId);
+    this.games.endVotes.delete(adopt.oldHostId);
+
+    this.onMessage({
+      t: 'welcome',
+      you: this.self.id,
+      hostId: this.self.id,
+      players: this.room.roster(),
+      chat: this.room.chat,
+    });
+    this.room.broadcast({ t: 'leave', id: adopt.oldHostId });
+    this.room.broadcast({ t: 'system', text: `${adopt.oldHostName} left` });
+    this.room.broadcast({ t: 'system', text: `${this.self.name} is now the host` });
+    if (adopt.hadGame) {
+      this.room.broadcast({ t: 'system', text: 'The host left mid-game — the round was cancelled.' });
+      this.room.broadcast({ t: 'gameOver', aborted: true });
+    }
+    if (this.games.phase === 'ended') this.games.broadcastEnded();
+    else this.games.broadcastLobby();
+    this.games.maybeStart(); // everyone may already have voted
+    this.games.broadcastQuitVotes();
   }
 
   // ---------- peer lifecycle (wired up by net.js) ----------
@@ -85,24 +158,27 @@ class HostCore {
   // ---------- periodic ping / dead-peer sweep (called every 5 s by net.js) ----------
 
   async tick() {
-    const pings = {};
-    for (const p of this.room.players.values()) {
-      if (p === this.self) {
-        pings[p.id] = 0;
-        continue;
-      }
+    // Ping all peers in parallel — one slow/half-dead peer must not delay
+    // everyone else's display update. Failures count toward eviction.
+    const measurements = [...this.room.players.values()].map(async (p) => {
+      if (p === this.self) return [p.id, 0];
       try {
-        pings[p.id] = Math.round(await this.pingPeer(p.peerId));
+        const ms = Math.round(await this.pingPeer(p.peerId));
         p.missedPings = 0;
+        return [p.id, ms];
       } catch {
         p.missedPings = (p.missedPings || 0) + 1;
         if (p.missedPings >= MAX_MISSED_PINGS) {
           this.byPeer.delete(p.peerId);
           this.drop_(p);
-          continue;
+          return null;
         }
-        pings[p.id] = null;
+        return [p.id, null];
       }
+    });
+    const pings = {};
+    for (const m of await Promise.all(measurements)) {
+      if (m) pings[m[0]] = m[1];
     }
     this.room.broadcast({ t: 'pings', pings });
   }
@@ -123,8 +199,8 @@ class HostCore {
     player.peerId = peerId;
     this.byPeer.set(peerId, player);
     attachLimits(player);
-    this.sendTo(peerId, { t: 'welcome', you: player.id, players: this.room.roster(), chat: this.room.chat });
-    this.sendTo(peerId, { t: 'pings', pings: { [player.id]: 0 } });
+    this.sendTo(peerId, { t: 'welcome', you: player.id, hostId: this.self?.id ?? null, players: this.room.roster(), chat: this.room.chat });
+    this.sendTo(peerId, { t: 'pings', pings: { [player.id]: null } }); // real RTT lands with the next tick
     this.room.broadcast({ t: 'join', player: this.room.publicPlayer(player) }, { except: player });
     this.room.broadcast({ t: 'system', text: `${player.name} joined` }, { except: player });
     this.games.onPlayerJoined(player); // lobby state, or slot into a running game
