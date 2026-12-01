@@ -12,7 +12,7 @@
 export const meta = {
   id: 'freedraw',
   name: 'Free Draw',
-  desc: 'A shared canvas for everyone — pick a color and doodle together live. Undo your own strokes; clearing takes a unanimous vote.',
+  desc: 'A shared canvas for everyone — pick a color and doodle together live. Flood-fill areas with the bucket; undo your own strokes; clearing takes a unanimous vote.',
   category: 'drawing',
   minPlayers: 1,
   maxPlayers: 12,
@@ -51,6 +51,7 @@ class FreeDraw {
 
   action(player, msg) {
     if (msg.action === 'stroke') this.stroke(player, msg);
+    else if (msg.action === 'fill') this.fill(player, msg);
     else if (msg.action === 'undo') this.undo(player);
     else if (msg.action === 'clear') this.voteClear(player);
     else if (msg.action === 'resync') return true; // manager resends views
@@ -86,6 +87,24 @@ class FreeDraw {
     this.strokes.push(stroke);
     this.byId.set(id, stroke);
     this.points += stroke.pts.length;
+    this.emit({ type: 'stroke', stroke });
+    this.trim();
+  }
+
+  // Flood fill: stored as a marker stroke (seed point + color). Each client
+  // re-runs the fill on its own canvas pixels, so only a tiny marker is
+  // relayed; it replays in stroke order like any other stroke.
+  fill(player, msg) {
+    const seed = sanitizePoints([msg.pt]);
+    if (!seed) return;
+    const id = typeof msg.id === 'string' && STROKE_ID_RE.test(msg.id) ? msg.id : null;
+    if (!id) return;
+    const color = typeof msg.color === 'string' && COLOR_RE.test(msg.color) ? msg.color.toLowerCase() : null;
+    if (!color || this.byId.has(id)) return; // fills are one-shot: no appends
+    const stroke = { id, pid: player.id, color, fill: true, pts: seed };
+    this.strokes.push(stroke);
+    this.byId.set(id, stroke);
+    this.points += 1; // a fill stores just its seed point, so it is cheap
     this.emit({ type: 'stroke', stroke });
     this.trim();
   }

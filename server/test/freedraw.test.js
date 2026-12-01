@@ -33,6 +33,8 @@ const stroke = (h, pid, sid, pts, extra = {}) =>
   h.s.action(P(pid), { action: 'stroke', id: sid, points: pts, ...extra });
 const line = (n, off = 0) => Array.from({ length: n }, (_, i) => [i / 100 + off, 0.5]);
 const lastEvent = (h) => h.events[h.events.length - 1];
+const fill = (h, pid, sid, pt, color = '#e63946') =>
+  h.s.action(P(pid), { action: 'fill', id: sid, pt, color });
 
 test('freedraw: meta exposes a drawing game that works solo', () => {
   assert.equal(meta.id, 'freedraw');
@@ -209,6 +211,52 @@ test('freedraw: the canvas rolls - oldest strokes drop once the point cap is hit
   const before = h.events.length;
   stroke(h, 'p1', drops[0].ids[0], line(2), { color: '#e63946' });
   assert.equal(h.events[before].type, 'stroke', 'treated as a fresh stroke, not an append');
+});
+
+test('freedraw: a fill is stored as a seed marker and broadcast like a stroke', () => {
+  const h = makeSession(['p1', 'p2']);
+  assert.equal(fill(h, 'p1', 'p1-f', [0.5, 0.5], '#118ab2'), false);
+  const ev = lastEvent(h);
+  assert.equal(ev.type, 'stroke', 'fills ride the normal stroke broadcast');
+  assert.equal(ev.stroke.fill, true);
+  assert.equal(ev.stroke.pid, 'p1');
+  assert.equal(ev.stroke.color, '#118ab2');
+  assert.deepEqual(ev.stroke.pts, [[0.5, 0.5]], 'a fill stores just its seed point');
+  assert.deepEqual(h.s.view('p2').strokes, [ev.stroke], 'joiners and views see fills too');
+});
+
+test('freedraw: malformed fills are dropped, and a fill id is one-shot', () => {
+  const h = makeSession(['p1']);
+  const before = h.events.length;
+  fill(h, 'p1', 'p1-f', 'nope');              // not a point
+  fill(h, 'p1', 'p1-f', [[0.1, 0.2]]);        // nested point array
+  fill(h, 'p1', 'p1-f', [0.1, 'x']);          // non-numeric
+  fill(h, 'p1', 'p1-f', [NaN, 0.5]);          // NaN
+  fill(h, 'p1', 'p1-f', [0.5]);               // wrong arity
+  fill(h, 'p1', 'p1-f', [0.5, 0.5], 'red');   // bad color
+  fill(h, 'p1', 'p1-f', [0.5, 0.5], null);    // missing color
+  fill(h, 'p1', 'bad id!', [0.5, 0.5]);       // bad id charset
+  assert.equal(h.events.length, before, 'nothing got through');
+  assert.deepEqual(h.s.view('p1').strokes, []);
+
+  fill(h, 'p1', 'p1-f', [-5, 2.3456], '#118ab2');
+  assert.deepEqual(h.s.view('p1').strokes[0].pts, [[0, 1]], 'seed is clamped + quantized');
+  const after = h.events.length;
+  fill(h, 'p1', 'p1-f', [0.2, 0.2]);          // same id: no append, no replace
+  stroke(h, 'p1', 'p1-f', line(2), { color: '#e63946' }); // no stroke append either
+  assert.equal(h.events.length, after, 'a fill id cannot be extended');
+  assert.equal(h.s.view('p1').strokes[0].pts.length, 1);
+});
+
+test('freedraw: undo removes a fill like any other stroke', () => {
+  const h = makeSession(['p1']);
+  stroke(h, 'p1', 'p1-a', line(2), { color: '#e63946' });
+  fill(h, 'p1', 'p1-f', [0.5, 0.5], '#118ab2');
+  h.s.action(P('p1'), { action: 'undo' });
+  const ev = lastEvent(h);
+  assert.equal(ev.type, 'undo');
+  assert.equal(ev.id, 'p1-f', 'the newest own stroke — here the fill — goes first');
+  assert.deepEqual(h.s.view('p1').strokes.map((s) => s.id), ['p1-a']);
 });
 
 test('freedraw: resync asks the manager for fresh views', () => {
