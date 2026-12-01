@@ -109,6 +109,7 @@ button:hover { filter: brightness(1.08); }
   color: var(--text); cursor: pointer;
 }
 #settings-pop .check-row input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
+.muted { color: var(--muted); font-weight: 400; }
 #leave-btn {
   width: 100%; margin: 16px 0 0; padding: 9px; font-size: 13.5px;
   background: transparent; color: var(--danger); border: 1px solid rgba(255, 107, 107, 0.35);

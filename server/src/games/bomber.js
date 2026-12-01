@@ -9,7 +9,7 @@
 export const meta = {
   id: 'bomber',
   name: 'Bomber',
-  desc: 'Real-time grid battle: bomb the blocks, grab power-ups, be the last player standing. WASD + space.',
+  desc: 'Real-time grid battle: bomb the blocks, grab power-ups, last player standing wins.',
   category: 'action',
   minPlayers: 2,
   maxPlayers: 8,

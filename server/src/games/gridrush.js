@@ -9,7 +9,7 @@
 export const meta = {
   id: 'gridrush',
   name: 'Grid Rush',
-  desc: 'Real-time reflex free-for-all: tiles light up on the shared grid — first click claims the points. Gold tiles are worth 3.',
+  desc: 'Real-time reflex free-for-all: tiles light up on the shared grid — first click claims the points.',
   category: 'action',
   minPlayers: 2,
   maxPlayers: 12,

@@ -78,8 +78,10 @@ function showGameView() {
 // ---------- cursor visibility ----------
 
 // Player cursors are a lobby feature: always on there, hidden during games
-// unless explicitly enabled in settings. While the custom cursors are hidden
-// the native pointer is restored (the board normally hides it).
+// unless explicitly enabled in settings — except Free Draw, where seeing who
+// is drawing where is part of the game, so they are always shown. While the
+// custom cursors are hidden the native pointer is restored (the board
+// normally hides it).
 const CURSORS_KEY = 'gamesnight.cursorsInGames';
 let cursorsInGames = false;
 try {
@@ -88,7 +90,7 @@ try {
 
 function applyCursorVisibility() {
   const inLobby = !lobbyView.classList.contains('hidden');
-  const show = inLobby || cursorsInGames;
+  const show = inLobby || cursorsInGames || activeGame?.id === 'freedraw';
   cursorLayer.classList.toggle('hidden', !show);
   board.classList.toggle('native-cursor', !show);
 }
@@ -168,6 +170,7 @@ function destroyGame() {
   gameMeta = { turn: null, master: null };
   gameView.textContent = '';
   renderRoster();
+  applyCursorVisibility(); // leaving Free Draw hides its always-on cursors
 }
 
 function startGameUi(gameId) {

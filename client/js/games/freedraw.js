@@ -219,7 +219,7 @@ export class FreeDrawUi {
     box.appendChild(bar);
 
     box.appendChild(el('p', 'fd-hint',
-      'Pick a tool — brush, fill, line, square or circle — and draw together live · fills flood same-colored pixels, MS Paint style · Clear wipes the canvas once every player votes for it · enable "Show cursors in games" to see who is drawing where'));
+      'Pick a tool — brush, fill, line, square or circle — and draw together live · fills flood same-colored pixels, MS Paint style · Clear wipes the canvas once every player votes for it · every player\'s cursor shows on the canvas so you can see who is drawing where'));
     this.root.appendChild(box);
 
     this.g = this.canvas.getContext('2d', { willReadFrequently: true });

@@ -12,7 +12,7 @@
 export const meta = {
   id: 'freedraw',
   name: 'Free Draw',
-  desc: 'A shared canvas for everyone — pick a color and doodle together live. Flood-fill areas with the bucket, MS Paint style (same-colored pixels flood together); undo your own strokes; clearing takes a unanimous vote.',
+  desc: 'A shared canvas for everyone — pick a color and doodle together live.',
   category: 'drawing',
   minPlayers: 1,
   maxPlayers: 12,

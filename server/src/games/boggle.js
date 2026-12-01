@@ -14,7 +14,7 @@ import { shuffle, GameTimer } from './shared.js';
 export const meta = {
   id: 'boggle',
   name: 'Boggle',
-  desc: 'Race the clock to find words on a shared 4×4 letter grid — adjacent tiles only. Words must be in the built-in word list; words found by two players score nothing.',
+  desc: 'Race the clock to find words on a shared 4×4 letter grid — adjacent tiles only.',
   category: 'word',
   minPlayers: 2,
   maxPlayers: 12,
