@@ -2,7 +2,7 @@ name: Deploy client to GitHub Pages
 
 on:
   push:
-    branches: [main,serverless]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
