@@ -51,6 +51,11 @@ attachCursorSender(board, (msg) => net.send(msg), cursors, () =>
   !cursorLayer.classList.contains('hidden'),
 );
 
+// Last known pointer position: lets us place our own cursor instantly when the
+// room joins while the pointer is already parked over the board.
+let lastPointer = null;
+window.addEventListener('pointermove', (e) => { lastPointer = e; }, { passive: true });
+
 const chat = new ChatUi({
   logEl: $('chat-log'),
   formEl: $('chat-form'),
@@ -91,7 +96,10 @@ function showGameView() {
 // pointer is restored (the board normally hides it).
 function applyCursorVisibility() {
   const inLobby = !lobbyView.classList.contains('hidden');
-  const show = inLobby || activeGame?.id === 'freedraw';
+  // Only hand the pointer over to the custom cursor layer once our own cursor
+  // exists (after the `welcome` message) — otherwise the board's `cursor: none`
+  // leaves nothing to see while connecting or after a failed join.
+  const show = (inLobby || activeGame?.id === 'freedraw') && selfId !== null;
   cursorLayer.classList.toggle('hidden', !show);
   board.classList.toggle('native-cursor', !show);
 }
@@ -552,7 +560,19 @@ function onMessage(msg) {
       }
       renderRoster();
       cursors.clear();
-      if (me) cursors.setSelf(me.id, me.name, me.color);
+      if (me) {
+        cursors.setSelf(me.id, me.name, me.color);
+        applyCursorVisibility();
+        // Pointer already hovering the board: render our cursor there right
+        // away instead of waiting for the next pointermove.
+        if (lastPointer && board.matches(':hover')) {
+          const rect = board.getBoundingClientRect();
+          cursors.moveSelf(
+            Math.min(1, Math.max(0, (lastPointer.clientX - rect.left) / rect.width)),
+            Math.min(1, Math.max(0, (lastPointer.clientY - rect.top) / rect.height)),
+          );
+        }
+      }
       for (const p of msg.players) {
         if (p.id !== selfId) cursors.ensure(p.id, p.name, p.color);
       }
