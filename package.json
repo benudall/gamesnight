@@ -1,0 +1,12 @@
+{
+  "name": "gamesnight",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Peer-to-peer party games: the room lives in the host's browser tab",
+  "scripts": {
+    "test": "node --test test/",
+    "dev": "node serve.mjs",
+    "start": "node serve.mjs"
+  }
+}

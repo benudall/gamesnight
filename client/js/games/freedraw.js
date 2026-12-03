@@ -25,7 +25,6 @@ import { el, pipsRow } from './shared.js';
 
 const REF_WIDTH = 1000;
 const CANVAS_BG = '#ffffff';
-const FLUSH_MS = 90;
 const MIN_DIST = 0.0025;    // skip micro-moves: fewer points, same look
 const SIZE_MIN = 2;         // brush width range at the reference canvas
 const SIZE_MAX = 48;
@@ -52,7 +51,7 @@ export class FreeDrawUi {
     this.pointerId = null;
     this.seq = 0;
     this.buffer = [];    // live-stroke points waiting to be sent
-    this.flushTimer = null;
+    this.flushRaf = null;
     this.clearVotes = {};// playerId -> true, live clear-the-canvas vote
     this.playerCount = 0;
     this.canvas = null;
@@ -759,13 +758,21 @@ export class FreeDrawUi {
   }
 
   startFlush() {
-    this.stopFlush();
-    this.flushTimer = setInterval(() => this.flush(), FLUSH_MS);
+    // rAF-paced: one flush per animation frame (~60 Hz) while a stroke is
+    // live, so remote viewers see near-continuous lines. rAF also stops
+    // ticking when the tab is hidden — buffered points flush on pointerup
+    // regardless.
+    if (this.flushRaf) return;
+    const loop = () => {
+      this.flush();
+      this.flushRaf = requestAnimationFrame(loop);
+    };
+    this.flushRaf = requestAnimationFrame(loop);
   }
 
   stopFlush() {
-    if (this.flushTimer) clearInterval(this.flushTimer);
-    this.flushTimer = null;
+    if (this.flushRaf) cancelAnimationFrame(this.flushRaf);
+    this.flushRaf = null;
   }
 
   flush() {

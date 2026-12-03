@@ -1,242 +1,74 @@
-# GamesNight — MVP Plan
+# GamesNight — Design Notes
 
-Multiplayer party-games platform (Jackbox / Codenames inspired). **MVP scope: shared cursors + chat only.** No games yet.
+Multiplayer party-games platform (Jackbox / Codenames inspired). Current architecture: **serverless peer-to-peer** — the room lives in the host player's browser tab; everything else is a static site on GitHub Pages.
 
-- **Client:** static web app hosted on GitHub Pages (`https://<user>.github.io/<repo>/`)
-- **Server:** small WebSocket server run by the host on their own machine, reachable via port forwarding
-- **Topology:** star. All traffic goes client ↔ host server. No peer-to-peer, so no NAT traversal problems for players — only the host needs a reachable port.
+> History: v0.1 ran a Node WebSocket server on the host's machine (star topology, invite code = host IP + port, Caddy/sslip.io for TLS). The P2P rewrite replaced all of it — no install, no port forwarding, no IP exposure. The server-era design is preserved in git history.
 
 ```
 Player A (browser, GitHub Pages) ──┐
-Player B (browser, GitHub Pages) ──┼── wss://host:port ──> Host machine (Node WS server)
-Player C (browser, GitHub Pages) ──┘                          (authoritative room state)
+Player B (browser, GitHub Pages) ──┼── WebRTC data channels ──> Host browser tab
+Player C (browser, GitHub Pages) ──┘        (signaling: public nostr relays)
+                                   Host tab runs the room: roster, votes,
+                                   validation, rate limits, game engine
 ```
 
 ---
 
-## 1. Critical design constraint: HTTPS page → WebSocket
+## 1. Transport: Trystero (nostr strategy)
 
-GitHub Pages always serves over **HTTPS**, and browsers **block insecure `ws://` connections from secure pages** (mixed content). So the client must connect via **`wss://`**, which means the host's WebSocket endpoint needs a valid TLS certificate — a raw `ws://IP:port` will silently fail for every remote player.
+[Trystero](https://github.com/sey/Trystero) 0.27 (vendored, `client/js/vendor/`) turns a room name into a peer-to-peer WebRTC mesh: peers derive a shared key/topic from the room name, find each other through a signaling network (encrypted SDP only), then talk over `RTCDataChannel`.
 
-Options, in order of recommendation:
+**Transport:** the default is `relay` — all game traffic flows through a Supabase Realtime channel keyed by the room code (no WebRTC; immune to ICE/NAT failures and browser privacy settings that block WebRTC). The host tab remains the authority — the relay carries bytes only.  Relay mode quotas: Supabase free tier is 2M messages/month; cursors are throttled to 10 Hz and a games night costs a few hundred thousand messages — free for casual use, $25/mo Pro for heavy use. The **host opens the room on every strategy**; a **joiner walks them in preference order** and settles on the first where a `welcome` arrives. As long as both sides share any one reachable network, they meet. A signaling network dying mid-session is harmless: it only ever carries the initial handshake.
 
-| Option | How | Pros | Cons |
-|---|---|---|---|
-| **A. sslip.io + Caddy (recommended)** | Host forwards 80+443. Caddy listens on 443, auto-issues a real Let's Encrypt cert for `1-2-3-4.sslip.io` (wildcard DNS that resolves `1-2-3-4.sslip.io` → `1.2.3.4`), and reverse-proxies to the game server on localhost. | Free, real certs, auto-renewal, no domain purchase, keeps "invite code = IP + port" model (client derives `X-X-X-X.sslip.io` from the decoded IP) | Two extra host-setup steps: port-forward 80/443, install Caddy (~5 lines of config) |
-| B. Cloudflare Tunnel | Host runs `cloudflared`; players connect to a `trycloudflare.com` / custom-domain wss URL | No port forwarding at all, works behind CGNAT | Departs from "port forwarded" model; invite code must encode a hostname (v2 codec mode) |
-| C. Self-signed cert | Host generates cert; players must first visit `https://IP:port` in the browser and accept the warning | No external services | Janky UX; unreliable on Safari/iOS; not recommended |
+- **Topology:** Trystero connects all room peers to each other (mesh at transport level), but the app imposes a **star**: joiners unicast every action to the host; the host validates, applies and broadcasts state back. Joiners learn the host as "the peer that sent my `welcome`" and ignore everything from other peers.
+- **Room code:** 6 random Crockford-base32 chars (`XXX-XXX`, ~10⁹ combinations), generated with `crypto.getRandomValues`. It is the entire address — no IP, no port, nothing to configure. The old codec (9-byte IP+port token) is gone.
+- **STUN** comes from defaults; no TURN is configured, so symmetric-NAT pairs (~10–20%, mostly mobile carriers) fail to connect — the joiner sees a clear error. Adding Cloudflare Calls TURN (free tier) is the future fix; Trystero takes it via `rtcConfig`.
+- **Identity/reconnect:** each browser keeps a persistent `clientId` (localStorage). On reconnect the host reattaches the returning client to its old player id + color, so votes and scores stay attributed (same mechanism the old server used).
 
-> If the host's ISP uses CGNAT (common), plain port forwarding is impossible regardless — check with e.g. a port-check tool; fall back to option B. This goes in HOSTING.md.
+## 2. The host's browser is the server
 
-**Dev loop is unaffected:** when developing, serve the client from `http://localhost:8081` and connect to `ws://localhost:8080` — no TLS needed. TLS is purely a deployment concern, so MVP implementation can proceed with plain `ws://` and the TLS path lands in the deploy milestone.
+`client/js/host/` is the old Node server logic, ported to run in a browser tab:
 
-Escape hatch regardless of option: invite codec has a **version byte**, so a future code format can carry a full hostname instead of an IP.
-
----
-
-## 2. Tech stack
-
-- **Server:** Node.js 20+ (ES modules) + [`ws`](https://github.com/websockets/ws). No framework, no DB — in-memory state only.
-- **Client:** vanilla HTML/CSS/JS, no build step for MVP (revisit bundling/TS when first real game lands).
-- **Shared logic** (invite codec, protocol constants): small enough to duplicate between `client/` and `server/` for MVP; extract to a shared module if it grows.
-- **Testing:** Node's built-in test runner for codec/protocol unit tests + one scripted multi-client integration test. Manual e2e for real-network testing.
-
----
-
-## 3. Repo layout
-
-```
-gamesnight/
-├─ client/                  # deployed to GitHub Pages
-│  ├─ index.html            # join screen + game screen
-│  ├─ style.css
-│  ├─ main.js               # screen switching, boot
-│  ├─ net.js                # WS wrapper: connect, reconnect/backoff, message dispatch
-│  ├─ invite.js             # invite-code decode (+ validation)
-│  ├─ cursors.js            # send own cursor (throttled), render remote cursors
-│  └─ chat.js               # chat UI
-├─ server/
-│  ├─ package.json
-│  ├─ config.example.json   # copy to config.json (gitignored) for host settings
-│  └─ src/
-│     ├─ index.js           # WS server bootstrap + config
-│     ├─ room.js            # room state, broadcast, tick
-│     ├─ protocol.js        # message validation, rate limits, heartbeat
-│     └─ invite.js          # invite-code encode (+ CLI: `npm run code -- <ip> <port>`)
-├─ .github/workflows/deploy.yml   # Pages deploy (client/ → Pages)
-├─ PLAN.md
-├─ README.md
-└─ HOSTING.md               # host setup: Node install, port forwarding, Caddy/sslip.io, invite code
-```
-
-**Pages deploy:** GitHub Actions workflow (Source: "GitHub Actions") that uploads `client/`. Zero-config alternative is the legacy `/docs` folder on `main`, but Actions won't fight us later when the client needs a build step.
-
----
-
-## 4. Invite code spec
-
-The code is a **capability token**: it encodes the host's public IPv4 + port. It's *obfuscation*, not encryption — anyone with the code can decode it (that's the point). Share it privately; it exposes the host's IP, which is noted in the security section.
-
-```
-Wire format (9 bytes):
-[ version:1 | port:2 big-endian | ip:4 | checksum:1 ]
-→ Crockford base32 → grouped:  XXXX-XXXX-XXXX-XX   (~13 chars, no I/L/O/1/0 confusion)
-
-version = 1 (IPv4 + port)
-checksum = simple additive/hash byte → catches typos before a connection attempt
-```
-
-- Host flow: server prints the code at startup (public IP auto-detected via e.g. `api.ipify.org`, overridable in config; port from config). Also `npm run code -- 1.2.3.4 9000`.
-- Player flow: enter code → client validates checksum → decodes → **displays "Connecting to 1.2.3.4:9000…"** → derives `wss://1-2-3-4.sslip.io:9000` (option A) or `ws://1.2.3.4:9000` when the page itself is non-HTTPS (local dev) → connects.
-- Note: with option A the *external* forwarded port in the code is 443 (Caddy); the game server's own port stays internal.
-
----
-
-## 5. WebSocket protocol
-
-JSON, one object per frame. Message type in `t`.
-
-**Client → Server**
-
-| t | payload | notes |
-|---|---|---|
-| `hello` | `{ name }` | first message; must arrive within 5s of connect or socket is dropped |
-| `cursor` | `{ x, y }` | normalized 0..1 coordinates (resolution-independent); client throttles to ~20 Hz and only sends on change |
-| `chat` | `{ text }` | ≤ 300 chars after trim |
-| `rename` | `{ name }` | ≤ 16 chars after sanitize; broadcasts `update` |
-| `color` | `{ color }` | must be a free palette color; broadcasts `update` |
-
-**Server → Client**
-
-| t | payload | notes |
-|---|---|---|
-| `welcome` | `{ you, players[], chat[] }` | your id, roster with colors, last 50 chat messages |
-| `join` | `{ player }` | player = `{ id, name, color }` |
-| `leave` | `{ id }` | |
-| `cursors` | `{ moves: [{ id, x, y }] }` | server relays (sanitized); batching per tick is the upgrade path |
-| `chat` | `{ id, name, text, ts }` | server assigns id/ts |
-| `system` | `{ text }` | "Ben joined", "Ben left" |
-| `update` | `{ player }` | name/color change: `player = { id, name, color }` |
-| `error` | `{ message }` | e.g. "Room full" — client returns to join screen |
-
-**Server-side rules (never trust the client):**
-- `hello`: name trimmed, 1–16 chars, control chars stripped; duplicates allowed (ids disambiguate).
-- `cursor`: clamp x/y to 0..1, drop otherwise; per-connection rate limit (e.g. 40 msg/s token bucket).
-- `chat`: length limit + rate limit (e.g. 5 msgs / 10 s).
-- `rename`/`color`: shared rate limit (10 / 10 s); color must be a palette color not held by another player (warn otherwise).
-- Max 12 players; reject with `error`. Max frame size 1 KB.
-- Heartbeat: WS ping every 30 s, terminate after 2 missed pongs → broadcast `leave`.
-- Optional hardening: check `Origin` header against the expected GitHub Pages origin.
-- Client renders all remote strings via `textContent` only — no `innerHTML`, ever.
-
-**Colors:** server assigns a free color from a fixed 12-color palette on join; players can change it in settings.
-
----
-
-## 6. Client behavior
-
-**Screens**
-1. **Join:** name input, invite-code input, Connect button. Live validation (name length, code checksum). While connecting: decoded address + status.
-2. **Game:** full-viewport board area + right sidebar (player list, chat log, chat input) + top status strip (connection state).
-
-**Cursors**
-- Transparent full-screen overlay (`pointer-events: none`) over the board; each remote player = absolutely-positioned arrow SVG + colored name tag.
-- Own cursor: capture `pointermove` on the board, normalize by element size, send via rAF-throttled dirty flag (~20 Hz).
-- Render remote cursors from `cursors` messages; lerp toward target each frame for smoothness (small polish, cheap to add).
-- Player leaves → cursor removed. Own cursor is never rendered remotely (server excludes sender from fan-out).
-
-**Chat**
-- Enter to send; log is plain text nodes; auto-scroll only when already at bottom; system messages styled differently.
-- Disconnected → input disabled, "Reconnecting…" shown.
-
-**Connection lifecycle**
-- States: `idle → connecting → connected → reconnecting → error/closed`.
-- On unexpected close: exponential backoff reconnect (1s→2s→4s… max 15s), re-`hello` on success. A silent (half-open) socket is force-reconnected after 20s without a server message.
-- Each browser carries a persistent client id (localStorage) sent with `hello`. A returning client is reattached to its previous player (same id + color) — votes and game scores stay attributed across reconnects; a parked lobby/end vote is restored on rejoin. A brand-new client id (or one already live) is a brand-new player.
-
----
-
-## 7. Milestones
-
-### M0 — Scaffold & deploy pipeline (~0.5 d)
-- [ ] Repo layout above, `.gitignore`, README stub
-- [ ] Node server skeleton: boots, prints config, accepts WS connections, logs frames
-- [ ] Static client skeleton with both screens stubbed
-- [ ] GitHub Actions Pages deploy green; page reachable at `https://<user>.github.io/<repo>/`
-
-**Done when:** empty page live on Pages; `node server` accepts a connection and echoes a log line.
-
-### M1 — Connect & lobby (~1 d)
-- [ ] Invite codec (server encode + CLI, client decode + checksum) + unit tests
-- [ ] Client join screen → decode → connect → `hello`/`welcome` handshake
-- [ ] Server room state: players map, color assignment, `join`/`leave`/`system` broadcast, max-players rejection
-- [ ] Player list UI; heartbeat + dead-connection cleanup
-
-**Done when:** two browsers (one can be the host) both see both names; closing a tab removes the player everywhere.
-
-### M2 — Shared cursors (~1 d)
-- [ ] Client capture + normalize + 20 Hz throttle; server sanitize + relay
-- [ ] Remote cursor rendering with name tags + palette colors; removal on leave
-- [ ] Frame interpolation polish; server-side cursor rate limit
-
-**Done when:** two machines on different networks see each other's cursors move smoothly (~50 ms feels fine); yanking the network kills the cursor within ~1 min (heartbeat).
-
-### M3 — Chat (~0.5–1 d)
-- [ ] Send/receive/render, server-assigned id/ts, history (last 50) in `welcome`
-- [ ] System messages for join/leave; rate + length limits; autoscroll behavior
-
-**Done when:** 3 clients chat in real time; a late joiner sees prior history.
-
-### M4 — Deployment & robustness (~1–2 d)
-- [ ] Chosen TLS path (A: Caddy + sslip.io config + forwarding 80/443; document B as CGNAT fallback)
-- [ ] HOSTING.md: Node install, router port forwarding walkthrough, firewall, invite-code printing, CGNAT check
-- [ ] Client reconnect/backoff + status strip; error toasts; edge cases (code typo, room full, server down)
-- [ ] Real-network e2e: host + 2 remote players incl. one phone on mobile data
-
-**Done when:** a friend with zero setup joins from their phone using only the code, and cursors + chat work.
-
-**Estimated total: ~4–6 days part-time.**
-
----
-
-## 8. Testing
-
-- **Unit:** invite codec roundtrip + checksum rejection; name/chat/cursor validators.
-- **Integration (Node):** scripted WS clients — join two, assert roster broadcasts; chat roundtrip; rate-limit rejection; heartbeat eviction (fake dead socket).
-- **Manual e2e:** two networks + mobile; reconnect mid-session; room-full behavior.
-
----
-
-## 9. Security & privacy notes
-
-- Invite code exposes the host's public IP to whoever holds it → share privately, treat like a house key. Optional later: PIN gate or hostname-only codes.
-- Encoding ≠ encryption: fine for a capability token, but the WebSocket should be TLS (it is, per §1) — chat is plaintext otherwise.
-- All input validated + rate-limited server-side; all rendering via `textContent`.
-- No persistence of chat or player data beyond process lifetime.
-
----
-
-## 10. Risks & mitigations
-
-| Risk | Mitigation |
+| Module | Role |
 |---|---|
-| `ws://` blocked from HTTPS Pages (mixed content) | §1: TLS path is mandatory for deployment; dev uses localhost http |
-| Host ISP = CGNAT → port forwarding impossible | Port-check in HOSTING.md; Cloudflare Tunnel fallback (codec v2 hostname mode) |
-| ISP blocks inbound 80/443 | Tunnel fallback |
-| Message flood / abuse | Token-bucket rate limits, frame-size cap, player cap |
-| Background-tab throttling pauses cursor sends | Harmless for MVP; heartbeats unaffected (WS pings are server-initiated) |
-| Touch devices: no hover cursor | Touch-drag sends cursor position; acceptable for MVP |
+| `host.js` | `startHost()` — loads game data, creates the room, validates + rate-limits every message (same switch as the old server), pings peers every 5 s, evicts dead ones after 3 missed pings |
+| `room.js` | players map, palette colors, chat history, clientId reattach, broadcast |
+| `manager.js` | GameManager: lobby votes → game session, end/quit votes, per-player views |
+| `games/*.js` | the 13 game engines — unchanged pure modules (only `boggle`/`guessthepic` now get word lists from `data.js` instead of `fs`) |
+| `data.js` | lazy-fetches `client/data/dictionary.txt` (~370 kB gzipped) + draw words; host-only, awaited before the room opens |
 
----
+The **host player is a player like any other**: their outbound "socket" is a loopback into the local message handler, so `main.js` is identical for host and joiners — the host UI just also gets the room-code chip and the Host button.
 
-## 11. Open decisions (defaults proposed, cheap to change)
+Failure semantics: joiners mirror the host's broadcasts into a `HostShadow` (shadow.js). When the host peer disappears, the lowest-id live player is elected (deterministic, self-healing with re-election on timeout) and promotes its shadow to a real HostCore **in the same Trystero room** — same code, no re-join. Roster, chat history, lobby votes and results votes survive; a running round is cancelled to the lobby (sessions hold private state — hole cards, secret words — that joiners never see, so sessions can't migrate). Everyone switches to the new host on its `adopted` announcement. If no room answers the code (everyone gone), joiners get the usual failure message. The host dropping a silent peer (3 missed pings) broadcasts `leave` like the old server did.
 
-1. TLS path — **proposed: A (sslip.io + Caddy)**; say the word for B (tunnel).
-2. Node vs Bun for the server — **proposed: Node** (ubiquity).
-3. Pages deploy via Actions vs `/docs` folder — **proposed: Actions**.
-4. Plain JS vs TypeScript — **proposed: plain JS for MVP**, TS when games arrive.
-5. Max players — **proposed: 12**.
+## 3. Protocol
 
-## 12. Post-MVP roadmap (not now)
+Unchanged from the server era — JSON messages in `t`, one action per message:
 
-Rooms with short join codes → game framework (per-game state machine, host-as-gamemaster controls) → Codenames-style board + Jackbox-style "phone as controller" flows → session resume tokens, persistence, spectating, sound, avatars.
+- Client → host: `hello {name, clientId}`, `cursor {x,y}`, `chat {text}`, `rename`, `color`, `voteGame`, `voteEnd`, `voteQuit`, `gameAction`
+- Host → clients: `welcome {you, players, chat}`, `join`, `leave`, `update`, `cursors`, `chat`, `system`, `pings`, `lobby`, `gameStart`, `game {state}`, `gameEvent`, `quitVotes`, `gameOver`, `ended`, `warn`, `error`
+
+Server-side rules carried over verbatim: names sanitized (1–16 chars), chat ≤ 300 chars, rate limits (cursor 40/s, chat 5/10 s, renames 10/10 s, game actions 60/s), max 12 players, colors from a fixed 12-palette, private state (hole cards, secret words) only ever in per-player views.
+
+The `pings` broadcast now comes from `room.ping()` over the data channel (host measures RTT to each peer; its own is 0).
+
+## 4. Client
+
+Vanilla ES modules, no build step. Screens: join (Join/Host toggle) → game (board + sidebar). The join screen validates the code shape locally; a wrong code fails after the 8 s hello timeout with a clear message. Reconnect/backoff logic lives in `net.js` (join mode): peer-left or 20 s of silence → teardown → re-`joinRoom` → re-`hello`, up to 6 attempts.
+
+## 5. Testing
+
+`npm test` (node --test) runs the ported suite against the host core through a **loopback harness** (`test/helpers.js`): fake peers with message inboxes drive the exact `handleRemote` path real peers take — joins, chat relaying + rate limits, cursor clamping, votes, identity reattachment, eviction, and every game session's rules. The vendored Trystero layer is the only untested seam (needs a real browser + network).
+
+Manual e2e: two devices on different networks, host + join, cursors + chat + a full game round. (The repo's automated browser sandbox blocks WebRTC ICE gathering, so it can validate everything up to — but not including — the real handshake.)
+
+## 6. Security & privacy
+
+- Room code = capability token; share privately. Unlike the old IP-encoded code, it leaks **nothing** about the host's network.
+- The host validates and rate-limits everything it relays — but peers connect directly, so a malicious peer could bypass the host and inject protocol messages to others (the old star-through-a-server topology didn't have this hole). Threat model: friends you invited; signing/host-authority (Trystero roles plugin) is the future hardening.
+- Signaling (encrypted SDP) touches public nostr relays; game data does not.
+- `textContent`-only rendering; no persistence beyond each browser's own localStorage.
+
+## 7. Roadmap ideas
+
+TURN fallback for symmetric NAT · optional PIN gate on codes · signed messages via the Trystero roles plugin · spectator mode · mid-game state migration (needs per-game serialize/deserialize).

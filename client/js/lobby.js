@@ -1,9 +1,9 @@
 // Game-selection lobby: cards with live vote counts. Click to vote, click
-// again to take the vote back. Game list comes from the server (`lobby` msg).
+// again to take the vote back. Game list comes from the host (`lobby` msg).
 import { el, pipsRow } from './games/shared.js';
 
 export class LobbyUi {
-  // onVote(gameId) — fires on card click (toggle handled server-side).
+  // onVote(gameId) — fires on card click (toggle handled host-side).
   // colorOf/nameOf look up voter identity for the pips.
   constructor({ root, onVote, colorOf, nameOf }) {
     this.root = root;
@@ -36,7 +36,7 @@ export class LobbyUi {
     }
     wrap.appendChild(el('p', 'lobby-sub', sub));
 
-    // Group cards by category (server metas carry one); fallback bucket for
+    // Group cards by category (host metas carry one); fallback bucket for
     // unknown/missing categories. Display order fixed: Card, Word, Social, Action.
     const GROUPS = [
       { key: 'card', label: 'Card games' },
@@ -55,7 +55,9 @@ export class LobbyUi {
         card.type = 'button';
         card.appendChild(el('div', 'game-card-title', g.name));
         card.appendChild(el('div', 'game-card-desc', g.desc));
-        card.appendChild(el('div', 'game-card-players', `${g.minPlayers}–${g.maxPlayers} players`));
+        // Red when the current player count falls outside the game's range.
+        const fits = playersCount >= g.minPlayers && playersCount <= g.maxPlayers;
+        card.appendChild(el('div', 'game-card-players' + (fits ? '' : ' mismatch'), `${g.minPlayers}–${g.maxPlayers} players`));
         // One pip per player who voted for this game, in their player color.
         const voterIds = Object.entries(votes).filter(([, gid]) => gid === g.id).map(([pid]) => pid);
         card.appendChild(pipsRow(voterIds, { colorOf: this.colorOf, nameOf: this.nameOf }));

@@ -11,18 +11,23 @@
   <div id="join-screen" class="screen">
     <form id="join-form" class="card">
       <h1>Games<span>Night</span></h1>
-      <p class="tagline">Grab a seat — the host has the invite code.</p>
+      <div id="mode-toggle" role="tablist" aria-label="Join or host">
+        <button type="button" id="mode-join" class="mode-btn selected" role="tab" aria-selected="true">Join a room</button>
+        <button type="button" id="mode-host" class="mode-btn" role="tab" aria-selected="false">Host a room</button>
+      </div>
 
       <label for="name-input">Your name</label>
       <input id="name-input" maxlength="16" autocomplete="off" placeholder="e.g. Sam" required autofocus>
 
-      <label for="code-input">Invite code</label>
-      <input id="code-input" class="code" maxlength="100" autocomplete="off" spellcheck="false"
-             placeholder="XXXX-XXXX-XXXX-XXX" required>
+      <div id="code-row">
+        <label for="code-input">Room code</label>
+        <input id="code-input" class="code" maxlength="7" autocomplete="off" spellcheck="false"
+               placeholder="XXX-XXX">
+      </div>
 
       <button id="connect-btn" type="submit">Join the party</button>
+      <button id="host-btn" type="submit" class="hidden">Start a room</button>
       <p id="join-status" class="status" role="status"></p>
-      <p class="hint">Hosting? Run the server on your machine — see HOSTING.md.</p>
     </form>
   </div>
 
@@ -31,6 +36,9 @@
       <span class="brand">Games<span class="accent">Night</span></span>
       <div id="quit-vote" class="hidden"></div>
       <span id="conn-status"><span id="conn-dot" class="dot"></span><span id="conn-text"></span></span>
+      <button id="room-chip" class="hidden" type="button" title="Copy room code">
+        <span class="chip-label">Room</span> <span id="room-chip-code" class="code"></span>
+      </button>
       <button id="settings-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-pop" title="Settings">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -41,9 +49,6 @@
     <div id="settings-pop" class="hidden" role="dialog" aria-label="Settings">
       <h2>Settings</h2>
 
-      <label for="settings-code">Room code</label>
-      <input id="settings-code" class="code" readonly tabindex="-1">
-
       <label for="settings-name">Your name</label>
       <div id="settings-name-row">
         <input id="settings-name" maxlength="16" autocomplete="off">
@@ -52,11 +57,6 @@
 
       <label id="settings-color-label">Player color</label>
       <div id="settings-colors" aria-labelledby="settings-color-label"></div>
-
-      <label class="check-row" for="settings-cursors">
-        <input id="settings-cursors" type="checkbox">
-        Show cursors in games <span class="muted">(always on in Free Draw)</span>
-      </label>
 
       <button id="leave-btn" type="button">Leave room</button>
     </div>
