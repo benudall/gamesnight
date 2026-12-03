@@ -34,7 +34,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 // Diagnostics — browser console only (keeps node:test TAP output clean).
 // Bump when transport internals change: a stale cached module shows the old
 // number in the console.
-const TRANSPORT_VERSION = 8; // relay-only transport, per-tab clientId, presence-sync membership
+const TRANSPORT_VERSION = 9; // relay-only transport, per-tab clientId, presence-sync membership
 const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
 
 const RELAY_CHANNEL = (code) => `gn:${code}`;
@@ -182,10 +182,18 @@ export class Net {
         this.core?.peerLeft(pid);
       } else if (pid === this.hostPeerId) {
         this.hostPeerId = null;
-        this.beginElection_();
+        this.beginElection_(pid);
       }
     }
-    for (const pid of ids) this.livePeers.add(pid);
+    for (const pid of ids) {
+      this.livePeers.add(pid);
+      // The vanished host's presence came back — their relay connection
+      // rebuilt (network blip, brief sleep). Their core may well still be
+      // alive; probing (probeHost_) lets it prove that before we depose it.
+      if (this.election && pid === this.election.hostPeerId && !this.hostPeerId) {
+        this.probeHost_();
+      }
+    }
   }
 
   relaySend({ to, msg }) {
@@ -248,9 +256,12 @@ export class Net {
     }
     if (data.t === 'welcome' && !this.hostPeerId) {
       // First `welcome` wins: its sender is the host for the rest of the
-      // session; everything from other peers is ignored from now on.
+      // session; everything from other peers is ignored from now on. During
+      // an election this is the departed host answering our probe — the
+      // deposition is off.
       this.hostPeerId = from;
       this.attempts = 0;
+      this.election = null;
       this.clearTimers_();
       this.status_('connected');
       this.armLiveness_();
@@ -287,15 +298,24 @@ export class Net {
 
   // ---------- host hand-off (election + adoption) ----------
 
-  beginElection_() {
+  beginElection_(hostPeerId) {
     this.clearTimers_();
-    this.election = { failed: new Set(), timer: null };
+    this.election = { failed: new Set(), hostPeerId: hostPeerId ?? null, timer: null, probes: 0 };
     this.status_('reconnecting');
     this.timers.push(setTimeout(() => this.attemptElection_(), 1200));
   }
 
   attemptElection_() {
     if (this.stopped || this.mode !== 'join' || !this.election || this.hostPeerId) return;
+    // Relay presence cannot tell a dead host core from a rebuilt connection
+    // (network blip, brief sleep): both drop the presence entry and may bring
+    // it right back. Before deposing the host, hello their address a bounded
+    // number of times — a live core answers with a welcome (plus a full state
+    // refresh, see host.js refresh_), a dead one stays silent.
+    if (this.election.hostPeerId && this.livePeers.has(this.election.hostPeerId) && this.election.probes < 3) {
+      this.probeHost_();
+      return;
+    }
     const snap = this.shadow?.snapshot();
     if (!snap || !snap.oldHostId) {
       this.scheduleRejoin_('Lost the host. If the room is still open, rejoin with the code.');
@@ -333,6 +353,22 @@ export class Net {
     this.hostPeerId = newHostPeerId;
     this.status_('connected');
     if (this.mode === 'join') this.armLiveness_();
+  }
+
+  // Ask the departed host's address whether their core is still alive (see
+  // attemptElection_). A live core re-attaches us in place: its welcome sets
+  // hostPeerId and dissolves the election. Bounded — a dead core must not
+  // block recovery, so after three silent probes the election proceeds.
+  probeHost_() {
+    if (this.stopped || this.mode !== 'join' || !this.election || this.hostPeerId) return;
+    this.clearTimers_(); // one probe timer at a time (replaces any pending attemptElection_)
+    this.election.probes++;
+    this.relaySend({ msg: { t: 'hello', name: this.name, clientId: this.clientId } });
+    this.election.timer = setTimeout(() => {
+      if (!this.election || this.hostPeerId || this.stopped || this.mode !== 'join') return;
+      this.attemptElection_();
+    }, 1500);
+    this.timers.push(this.election.timer);
   }
 
   // Promote our shadow snapshot to a real host core in the same room.
@@ -426,12 +462,22 @@ export class Net {
 
   teardownAll_() {
     const ch = this.relayChannel;
+    const cl = this.relayClient;
     this.relayChannel = null;
     this.relayClient = null;
     this.core = null;
-    try {
-      ch?.leave();
-    } catch {}
+    if (!cl) return;
+    // supabase RealtimeChannel has no leave() — the old call threw and was
+    // swallowed here, so the channel stayed subscribed and its presence entry
+    // stayed live forever. Ghost members never triggered host hand-off
+    // elections, kept delivering broadcasts to closed sessions (duplicate
+    // messages) and made the host swallow a returning client's hello as a
+    // duplicate — leave + rejoin then stranded the player on "Connecting…".
+    if (ch) {
+      try { ch.untrack?.(); } catch {}
+      try { cl.removeChannel(ch)?.catch?.(() => {}); } catch {}
+    }
+    try { cl.realtime?.disconnect?.(); } catch {}
   }
 
   status_(state, delay, message) {

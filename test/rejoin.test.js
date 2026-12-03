@@ -1,0 +1,219 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeRoom, join, waitFor, lastOf, send, shutdown } from './helpers.js';
+import { GAMES } from '../client/js/host/games/registry.js';
+import { Net } from '../client/js/net.js';
+import { HostShadow } from '../client/js/shadow.js';
+
+// ---------- host core: leaving + rejoining keeps the game live ----------
+
+test('sweep: leave+rejoin keeps every game live', async (t) => {
+  for (const gameId of GAMES.keys()) {
+    await t.test(`game: ${gameId}`, async () => {
+      const s = await makeRoom();
+      try {
+        const clients = [];
+        for (const [i, nm] of ['Ann', 'Bob', 'Cara', 'Dan'].entries()) {
+          clients.push(await join(s, nm, `client-${gameId}-${i}000000`));
+        }
+        for (const c of clients) send(c, { t: 'voteGame', gameId });
+        await waitFor(clients[0].messages, (m) => m.t === 'gameStart');
+        assert.equal(s.core.games.phase, 'game');
+
+        // Pick a leaver whose departure cannot legitimately end the round:
+        // hangman aborts when the word master (picked at start()) leaves.
+        let leaver = 1;
+        if (gameId === 'hangman' && s.core.games.session?.masterId === clients[1].messages.find((m) => m.t === 'welcome').you) {
+          leaver = 2;
+        }
+        const leaverClient = clients[leaver];
+        const leaverClientId = `client-${gameId}-${leaver}000000`;
+
+        // The leaver leaves mid-game
+        leaverClient.close();
+        await waitFor(clients[0].messages, (m) => m.t === 'leave');
+        assert.equal(s.core.games.phase, 'game', 'leave should not abort');
+
+        // They rejoin with the same clientId
+        const b2 = await join(s, 'Bob', leaverClientId);
+        assert.equal(s.core.games.phase, 'game', 'rejoin should not abort');
+        assert.equal(lastOf(b2.messages, (m) => m.t === 'gameOver'), null, 'no gameOver to rejoiner');
+        const view = lastOf(b2.messages, (m) => m.t === 'game');
+        assert.ok(view, 'rejoiner receives a game view');
+        assert.equal(view.state.game, gameId);
+      } finally {
+        await shutdown(s);
+      }
+    });
+  }
+});
+
+// ---------- host core: re-hello from the same transport address ----------
+
+// Poll until fn() is true — arrival is synchronous but keep the shape uniform.
+const until = async (fn, ms = 2000) => {
+  const dl = Date.now() + ms;
+  for (;;) {
+    if (fn()) return;
+    if (Date.now() > dl) throw new Error('until: timeout');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+
+test('re-hello from the same peer reattaches in place (no duplicate player)', async () => {
+  const s = await makeRoom();
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+    send(a, { t: 'voteGame', gameId: 'freedraw' });
+    send(b, { t: 'voteGame', gameId: 'freedraw' });
+    await waitFor(a.messages, (m) => m.t === 'gameStart');
+    const bobId = b.messages.find((m) => m.t === 'welcome').you;
+
+    // Bob's relay rebuilds and he helloes again from the same address.
+    const welcomes = () => b.messages.filter((m) => m.t === 'welcome').length;
+    const joins = () => a.messages.filter((m) => m.t === 'join').length;
+    const before = welcomes();
+    b.send({ t: 'hello', name: 'Bobby', clientId: 'client-bbbbbbbbbbbb' });
+
+    await until(() => welcomes() > before);
+    const w2 = b.messages.filter((m) => m.t === 'welcome').at(-1);
+    assert.equal(w2.you, bobId, 'same player id after re-hello');
+
+    // Game state re-delivered — Bob is back in the running round.
+    const view = lastOf(b.messages, (m) => m.t === 'game');
+    assert.ok(view, 'game view re-sent');
+    assert.equal(view.state.game, 'freedraw');
+
+    // No duplicate roster entry, no second join broadcast.
+    assert.equal(s.room.roster().length, 2);
+    assert.equal(joins(), 1);
+    assert.ok(a.messages.some((m) => m.t === 'update' && m.player.name === 'Bobby'), 'rename broadcast');
+
+    // Bob's actions still work under the same identity.
+    send(b, { t: 'chat', text: 'still here' });
+    const chat = await waitFor(a.messages, (m) => m.t === 'chat' && m.text === 'still here');
+    assert.equal(chat.id, bobId);
+  } finally {
+    await shutdown(s);
+  }
+});
+
+test('re-hello re-delivers lobby state (before and after an aborted round)', async () => {
+  const s = await makeRoom();
+  try {
+    const a = await join(s, 'Ann', 'client-aaaaaaaaaaaa');
+    const b = await join(s, 'Bob', 'client-bbbbbbbbbbbb');
+    const bobId = b.messages.find((m) => m.t === 'welcome').you;
+
+    // Lobby: re-hello gets a fresh lobby message.
+    const lobbyMsgs = () => b.messages.filter((m) => m.t === 'lobby').length;
+    const lobbyBefore = lobbyMsgs();
+    b.send({ t: 'hello', name: 'Bob', clientId: 'client-bbbbbbbbbbbb' });
+    await until(() => lobbyMsgs() > lobbyBefore);
+    assert.ok(lastOf(b.messages, (m) => m.t === 'lobby').games.length > 0);
+
+    // Aborted round (unanimous quit vote) → back to lobby: re-hello still
+    // gets lobby state, and the identity survives.
+    send(a, { t: 'voteGame', gameId: 'freedraw' });
+    send(b, { t: 'voteGame', gameId: 'freedraw' });
+    await waitFor(a.messages, (m) => m.t === 'gameStart');
+    send(a, { t: 'voteQuit' });
+    send(b, { t: 'voteQuit' });
+    await waitFor(a.messages, (m) => m.t === 'gameOver' && m.aborted === true);
+
+    const lobNow = lobbyMsgs();
+    b.send({ t: 'hello', name: 'Bob', clientId: 'client-bbbbbbbbbbbb' });
+    await until(() => b.messages.filter((m) => m.t === 'welcome').length >= 3);
+    assert.ok(lobbyMsgs() > lobNow, 'lobby message re-delivered');
+    assert.equal(b.messages.filter((m) => m.t === 'welcome').at(-1).you, bobId);
+  } finally {
+    await shutdown(s);
+  }
+});
+
+// ---------- transport: host presence flicker must not depose a live host ----------
+
+const fakeChannel = (pids) => ({
+  presenceState: () => {
+    const st = {};
+    for (const pid of pids) st[pid] = [{ peer_id: pid }];
+    return st;
+  },
+});
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function electionNet(sent) {
+  const shadow = new HostShadow();
+  shadow.apply({
+    t: 'welcome',
+    you: 'p2',
+    hostId: 'p1',
+    players: [
+      { id: 'p1', name: 'Host', color: '#111111', peerId: null },
+      { id: 'p2', name: 'Bob', color: '#222222', peerId: 'client-bob' },
+      { id: 'p3', name: 'Cara', color: '#333333', peerId: 'client-cara' },
+    ],
+    chat: [],
+  });
+  const net = new Net({ onMessage: () => {}, onStatus: () => {}, shadow });
+  // Join-mode wiring without opening a relay connection.
+  net.mode = 'join';
+  net.stopped = false;
+  net.name = 'Bob';
+  net.clientId = 'client-bob';
+  net.myPeerId = 'client-bob';
+  net.relaySend = (obj) => sent.push(obj);
+  net.hostPeerId = 'client-host'; // the host's relay address (its clientId)
+  net.livePeers = new Set(['client-host', 'client-cara']);
+  net.lastSeen = Date.now();
+  return net;
+}
+
+test('election: host presence flicker probes instead of deposing; live core re-locks', async () => {
+  const sent = [];
+  const net = electionNet(sent);
+  try {
+    // Host's presence vanishes → election begins, host pointer released.
+    net.onPresenceSync_(fakeChannel(['client-cara']));
+    assert.ok(net.election, 'election running');
+    assert.equal(net.hostPeerId, null);
+
+    // Presence returns (relay rebuilt) — a probe hello goes out immediately.
+    net.onPresenceSync_(fakeChannel(['client-host', 'client-cara']));
+    assert.ok(sent.some((m) => m.msg?.t === 'hello' && m.msg?.clientId === 'client-bob'), 'probe hello sent');
+
+    // The live core answers with a welcome → re-lock, election dissolved.
+    net.onData_({ t: 'welcome', you: 'p2', hostId: 'p1', players: [], chat: [] }, 'client-host', null);
+    assert.equal(net.hostPeerId, 'client-host');
+    assert.equal(net.election, null);
+    assert.equal(sent.some((m) => m.msg?.t === 'adopted'), false, 'no hand-off happened');
+  } finally {
+    net.hardClose_();
+  }
+});
+
+test('election: dead core stays silent, then a successor is elected', async () => {
+  const sent = [];
+  const net = electionNet(sent);
+  try {
+    net.onPresenceSync_(fakeChannel(['client-cara'])); // host gone
+    net.onPresenceSync_(fakeChannel(['client-host', 'client-cara'])); // presence back (reload), core dead
+
+    // Probe 1 went out at presence-return; the budget allows two more.
+    await wait(1600); // probe 2
+    assert.equal(net.election.probes, 2);
+    await wait(1600); // probe 3
+    assert.equal(net.election.probes, 3);
+    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 3, 'exactly three probes');
+    await wait(1600); // last probe timeout → pickHost (self-adoption guard armed)
+    assert.equal(sent.filter((m) => m.msg?.t === 'hello').length, 3, 'no fourth probe');
+    // pickHost picks the lowest live id after the host — ourselves (p2) — and
+    // parks on the self-adoption guard window. No adopted broadcast yet.
+    assert.equal(sent.some((m) => m.msg?.t === 'adopted'), false);
+    assert.ok(net.election, 'election pending (self-adoption guard)');
+  } finally {
+    net.hardClose_();
+  }
+});

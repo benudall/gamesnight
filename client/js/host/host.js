@@ -140,6 +140,16 @@ class HostCore {
       this.hello_(peerId, msg);
       return;
     }
+    if (msg.t === 'hello') {
+      // Re-hello from the same transport address: the client rebuilt its
+      // relay connection (blip, liveness rejoin, quick reload) faster than
+      // presence noticed — or the old connection is a ghost. Re-deliver the
+      // session in place instead of swallowing the hello: swallowing used to
+      // strand the returning client on "Connecting…" until presence reaped
+      // the old entry (or forever, for ghosts).
+      this.refresh_(player, msg);
+      return;
+    }
     this.handle_(player, msg);
   }
 
@@ -187,6 +197,21 @@ class HostCore {
   }
 
   // ---------- internals ----------
+
+  // A known player helloed again from their own address: same player object
+  // (id, color, votes all intact), refreshed name and a full state re-send.
+  refresh_(player, msg) {
+    logInfo(`[gamesnight] re-hello from ${player.name} (${String(player.peerId).slice(0, 10)}…) — reattaching in place`);
+    const name = sanitizeName(msg.name);
+    if (name && name !== player.name) {
+      player.name = name;
+      this.room.broadcast({ t: 'update', player: this.room.publicPlayer(player) });
+    }
+    player.missedPings = 0;
+    this.sendTo(player.peerId, { t: 'welcome', you: player.id, hostId: this.self?.id ?? null, players: this.room.roster(), chat: this.room.chat });
+    this.sendTo(player.peerId, { t: 'pings', pings: { [player.id]: null } });
+    this.games.refreshPlayer(player);
+  }
 
   hello_(peerId, msg) {
     logInfo(`[gamesnight] hello from ${sanitizeName(msg.name) ?? '?'} (${String(peerId).slice(0, 10)}…)`);

@@ -81,6 +81,23 @@ export class GameManager {
     }
   }
 
+  // A player helloed again from their own transport address without ever
+  // being dropped (relay blip, quick reconnect): same player object — id,
+  // color and votes all intact — so just re-deliver the current phase state.
+  // Mirrors the rejoin branches of onPlayerJoined.
+  refreshPlayer(player) {
+    if (this.phase === 'lobby') {
+      player.send(this.lobbyMsg());
+      this.maybeStart();
+    } else if (this.phase === 'ended') {
+      player.send(this.endedMsg());
+      this.maybeResolveEnd();
+    } else if (this.session) {
+      player.send({ t: 'game', state: this.session.view(player.id) });
+      player.send(this.quitVotesMsg());
+    }
+  }
+
   // Called after the player was removed from the room.
   onPlayerLeft(player) {
     const key = player.clientId || player.name;
