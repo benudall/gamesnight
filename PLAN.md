@@ -16,7 +16,9 @@ Player C (browser, GitHub Pages) ──┘        (signaling: public nostr relay
 
 ## 1. Transport: Trystero (nostr strategy)
 
-[Trystero](https://github.com/sey/Trystero) 0.27 (vendored, `client/js/vendor/`) turns a room name into a peer-to-peer WebRTC mesh: peers derive a shared key/topic from the room name, find each other through public nostr relays (encrypted signaling only), then talk over `RTCDataChannel`.
+[Trystero](https://github.com/sey/Trystero) 0.27 (vendored, `client/js/vendor/`) turns a room name into a peer-to-peer WebRTC mesh: peers derive a shared key/topic from the room name, find each other through a signaling network (encrypted SDP only), then talk over `RTCDataChannel`.
+
+**Transport:** the default is `relay` — all game traffic flows through a Supabase Realtime channel keyed by the room code (no WebRTC; immune to ICE/NAT failures and browser privacy settings that block WebRTC). The host tab remains the authority — the relay carries bytes only.  Relay mode quotas: Supabase free tier is 2M messages/month; cursors are throttled to 10 Hz and a games night costs a few hundred thousand messages — free for casual use, $25/mo Pro for heavy use. The **host opens the room on every strategy**; a **joiner walks them in preference order** and settles on the first where a `welcome` arrives. As long as both sides share any one reachable network, they meet. A signaling network dying mid-session is harmless: it only ever carries the initial handshake.
 
 - **Topology:** Trystero connects all room peers to each other (mesh at transport level), but the app imposes a **star**: joiners unicast every action to the host; the host validates, applies and broadcasts state back. Joiners learn the host as "the peer that sent my `welcome`" and ignore everything from other peers.
 - **Room code:** 6 random Crockford-base32 chars (`XXX-XXX`, ~10⁹ combinations), generated with `crypto.getRandomValues`. It is the entire address — no IP, no port, nothing to configure. The old codec (9-byte IP+port token) is gone.

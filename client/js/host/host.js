@@ -24,6 +24,9 @@ import {
 } from './protocol.js';
 import { loadAll } from './data.js';
 
+// Diagnostics — browser console only (keeps node:test TAP output clean).
+const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
+
 // A peer whose pings fail this many consecutive ticks (5 s apart) is dropped.
 const MAX_MISSED_PINGS = 3;
 
@@ -186,6 +189,7 @@ class HostCore {
   // ---------- internals ----------
 
   hello_(peerId, msg) {
+    logInfo(`[gamesnight] hello from ${sanitizeName(msg.name) ?? '?'} (${String(peerId).slice(0, 10)}…)`);
     const name = sanitizeName(msg.name);
     if (!name) {
       this.sendTo(peerId, { t: 'error', message: 'Invalid name.' });

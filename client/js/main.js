@@ -352,18 +352,21 @@ function saveProfile(patch) {
 // Persistent per-browser id sent with every hello: the host reattaches a
 // returning client to its previous player (same id + color), so votes and
 // game scores stay attributed to the same person across reconnects.
-const CLIENT_ID_KEY = 'gamesnight.clientId';
+const CLIENT_ID_KEY = 'gamesnight.clientId'; // sessionStorage: per-tab — two tabs of one browser must not share the relay address
 
 function getClientId() {
+  // sessionStorage = PER-TAB: two tabs of the same browser must never share
+  // the relay address (they'd overwrite each other's presence + addressing).
+  // sessionStorage still survives reloads, so reconnect-reattach works.
   let id = null;
   try {
-    id = localStorage.getItem(CLIENT_ID_KEY);
+    id = sessionStorage.getItem(CLIENT_ID_KEY);
   } catch {}
   if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
     id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`)
       .replace(/-/g, '');
     try {
-      localStorage.setItem(CLIENT_ID_KEY, id);
+      sessionStorage.setItem(CLIENT_ID_KEY, id);
     } catch {}
   }
   return id;

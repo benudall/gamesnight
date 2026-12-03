@@ -2,7 +2,7 @@
 
 Multiplayer party-games platform (Jackbox / Codenames inspired).
 
-**Peer-to-peer: no server, no sign-up, no port forwarding.** One player opens a room in their browser tab and shares a short room code; everyone else joins with just that code. The room state (roster, votes, game sessions) lives in the host's tab — connections are direct WebRTC between browsers, with public nostr relays used only for the initial handshake.
+**Peer-to-peer: no server, no sign-up, no port forwarding.** One player opens a room in their browser tab and shares a short room code; everyone else joins with just that code. The room state (roster, votes, game sessions) lives in the host's tab — connections are direct WebRTC between browsers. **All game traffic flows through a Supabase Realtime channel keyed by the room code** (transport `relay` in `client/js/config.js`) — no WebRTC, no ICE, no TURN, works in every browser on every network. The host tab is still the authority: it validates, rate-limits and relays everything. Free tier: 2M messages/month — a games night costs a few hundred thousand with cursors throttled to 10 Hz; heavy Free Draw sessions use more. 
 
 ```
 Player A (browser) ──┐        signaling: public nostr relays
@@ -111,7 +111,7 @@ Turn indicator and role badges in the player list are driven by the game state's
 - The room code is a capability token: anyone holding it can join while the host's tab is open. Share it privately.
 - **No IP is ever exposed** (the old invite code encoded the host's IP; this one doesn't).
 - All client input is validated and rate-limited by the host core before it is relayed; rendering is `textContent`-only. Caveat: the host's browser is the only authority, but peers are on a direct WebRTC link — a technically savvy player in your room could inject protocol messages directly. Play with people you invited.
-- Signaling traffic (encrypted SDP offers/answers) touches public nostr relays; game data itself flows peer-to-peer. Relays can't read it.
+- Room traffic flows through Supabase Realtime channels named after unguessable room codes; the publishable key is public by design and grants access only to those channels.
 - Nothing is persisted anywhere except each browser's own localStorage (name, color, last code, client id).
 
 ## Docs

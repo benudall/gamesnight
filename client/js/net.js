@@ -1,36 +1,48 @@
-// P2P transport (Trystero, nostr signaling): same event interface the old
-// WebSocket wrapper had — connect, send, onMessage, onStatus with
-// connecting | connected | reconnecting | failed | closed.
+// Relay transport: game messages flow through a Supabase Realtime channel
+// keyed by the room code — NO WebRTC, no ICE, no TURN. Works in every
+// browser on every network (hardened Firefox, corporate Wi-Fi), because the
+// only network requirement is one HTTPS websocket to the relay.
 //
 // Topology: app-level star. The player who starts the room is the host and
 // owns all room state; joiners unicast actions to the host, the host
-// broadcasts state back. At the transport level Trystero is a mesh — every
-// peer in the room connects to every other — but joiners only ever talk to
-// the peer that sent them `welcome` (the host).
+// broadcasts state back. The host tab is still the authority — the relay
+// just carries bytes.
 //
-// Host hand-off: when the host peer disappears, the joiners don't give up —
-// the lowest-id live player is elected and promotes its shadow copy of the
-// room state (see shadow.js) to a real HostCore in the SAME Trystero room.
-// Everyone else switches their host to the adopter on its `adopted` message.
+// Addressing: every player has a per-tab clientId (sessionStorage — two
+// tabs of one browser must never share an address; reloads keep it so
+// reconnect-reattach works). Broadcasts carry { from, to, msg }: to == null
+// means everyone; the host unicasts to individual joiners by id.
 //
-// The room code is the whole address: both sides join the same Trystero room
-// key and find each other through public nostr relays. No IP, no port, no
-// server anywhere.
+// Membership: Supabase presence. The 'sync' event fires on subscribe (with
+// the CURRENT members — peers that joined before you do NOT produce 'join'
+// events) and on every membership change; the peer set is rebuilt from
+// presenceState() and diffed, which gives ~20 ms host-leave detection.
+//
+// Host hand-off: when the host peer disappears, the lowest-id live player is
+// elected and promotes its shadow copy of the room state (see shadow.js) to
+// a real HostCore. Everyone else switches their host to the adopter on its
+// `adopted` message.
+//
+// The room code is the whole address: both sides derive the same channel
+// name from it. No IP, no port, no server anywhere else.
 
-import './compat.js'; // must load before the vendor bundle (polyfills for older Firefox)
-import { joinRoom } from './vendor/trystero-nostr-0.27.0.mjs';
+import './compat.js'; // polyfills for older browsers (must load before the vendor bundle)
 import { newRoomCode, normalizeCode } from './invite.js';
 import { pickHost } from './shadow.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
-const APP_ID = 'gamesnight';
-const HELLO_TIMEOUT_MS = 8000;      // welcome must arrive within 8 s of joining
+// Diagnostics — browser console only (keeps node:test TAP output clean).
+// Bump when transport internals change: a stale cached module shows the old
+// number in the console.
+const TRANSPORT_VERSION = 8; // relay-only transport, per-tab clientId, presence-sync membership
+const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
+
+const RELAY_CHANNEL = (code) => `gn:${code}`;
+const READY_TIMEOUT_MS = 6000;      // relay subscription must confirm within 6 s (+4 s grace)
+const HELLO_TIMEOUT_MS = 8000;      // welcome must arrive within 8 s
 const LIVENESS_TIMEOUT_MS = 20_000; // silent host for 20 s → force rejoin
 const MAX_REJOIN_ATTEMPTS = 6;
 const PING_INTERVAL_MS = 5000;
-const ELECTION_SETTLE_MS = 1200;    // let the mesh notice the host's departure
-const ELECTION_ADOPT_GUARD_MS = 500; // stand down if someone adopted first
-const ELECTION_ATTEMPT_TIMEOUT_MS = 6000;
-const ADOPTED_TIMEOUT_MS = 8000;    // elected peer must announce in time
 
 export class Net {
   constructor({ onMessage, onStatus, onHosted, shadow }) {
@@ -39,25 +51,24 @@ export class Net {
     this.onHosted = onHosted; // host mode only: fired with the generated code
     this.shadow = shadow;     // join mode: the room-state mirror used for hand-off
     this.mode = null;         // 'join' | 'host'
-    this.room = null;
-    this.action = null;
     this.core = null;         // HostCore (host mode)
     this.code = '';
     this.hostPeerId = null;   // join mode: peer that sent us `welcome` / `adopted`
-    this.livePeers = new Set(); // join mode: peers currently seen at transport level
+    this.livePeers = new Set(); // peers currently seen on the channel
     this.stopped = true;
     this.attempts = 0;
     this.timers = [];
-    this.joinedUnsub = null;
-    this.leftUnsub = null;
-    this.msgUnsub = null;
-    this.errorUnsub = null;
-    this.election = null;     // { failed: Set<playerId>, guardTimer? } while electing
+    this.election = null;     // { failed: Set<playerId>, timer? } while electing
+    this.relayClient = null;
+    this.relayChannel = null;
+    this.myPeerId = null;     // our address on the channel (== clientId)
+    this.pendingPings = new Map();
+    this.relayLastCursor = 0; // relay quota: cursor stream throttled to 10 Hz
   }
 
   // ---------- public API ----------
 
-  // Become the host: generate a code, open the room, boot the HostCore.
+  // Become the host: generate a code, open the channel, boot the HostCore.
   async host({ name, clientId }) {
     await this.open_({ code: newRoomCode(), name, clientId, asHost: true });
     this.onHosted?.(this.code);
@@ -69,20 +80,25 @@ export class Net {
   }
 
   send(obj) {
-    if (this.stopped || !this.action) return;
+    if (this.stopped) return;
     if (this.mode === 'host') {
       this.core?.localHandle(obj);
       return;
     }
-    if (this.hostPeerId) {
-      this.action.send(obj, { target: this.hostPeerId }).catch(() => {});
+    if (!this.hostPeerId) return;
+    // Quota: cursor streaming is the bulk of relay traffic — 10 Hz is plenty.
+    if (obj.t === 'cursor') {
+      const now = Date.now();
+      if (now - this.relayLastCursor < 100) return;
+      this.relayLastCursor = now;
     }
+    this.relaySend({ to: this.hostPeerId, msg: obj });
   }
 
   close() {
     this.stopped = true;
     this.clearTimers_();
-    this.teardownRoom_();
+    this.teardownAll_();
     this.status_('closed');
   }
 
@@ -92,6 +108,9 @@ export class Net {
     this.hardClose_(); // silently drop any previous session
     this.mode = asHost ? 'host' : 'join';
     this.code = code;
+    this.name = name;
+    this.clientId = clientId;
+    this.myPeerId = clientId;
     this.hostPeerId = null;
     this.livePeers = new Set();
     this.election = null;
@@ -99,21 +118,150 @@ export class Net {
     this.attempts = 0;
     this.lastSeen = Date.now();
     this.status_('connecting');
+    logInfo(`transport v${TRANSPORT_VERSION} (relay)`);
 
-    this.openRoom_(code);
-
-    if (asHost) {
-      await this.startCore_({ name, clientId });
+    try {
+      await this.openRelay_(code);
+    } catch {
+      this.fail_('Could not reach the relay network — check your connection and try again.');
       return;
     }
-
-    this.name = name;
-    this.clientId = clientId;
-    this.timers.push(setInterval(() => this.checkLiveness_(), 5000));
-    this.armHelloTimeout_('No room answered that code. Double-check it — and make sure the host still has the room open.');
+    if (asHost) {
+      await this.startCore_({ name, clientId });
+    } else {
+      this.sendHelloRelay_();
+      this.armLiveness_();
+      this.armHelloTimeout_('No room answered that code. Double-check it — and make sure the host still has the room open.');
+    }
   }
 
-  // Boot (or take over) the host core on the current room.
+  // ---------- relay channel ----------
+
+  async openRelay_(code) {
+    const mod = await import('./vendor/supabase-js-2.119.0.mjs');
+    this.relayClient = mod.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const channel = this.relayClient.channel(RELAY_CHANNEL(code), {
+      config: { broadcast: { self: false }, presence: { key: this.myPeerId } },
+    });
+    this.relayChannel = channel;
+    channel.on('broadcast', { event: 'm' }, ({ payload }) => {
+      this.onData_(payload.msg, payload.from, payload.to ?? null);
+    });
+    channel.on('presence', { event: 'sync' }, () => this.onPresenceSync_(channel));
+    const subscribed = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('relay subscribe timeout')), READY_TIMEOUT_MS + 4000);
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer);
+          resolve();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          clearTimeout(timer);
+          reject(new Error('relay ' + status));
+        }
+      });
+    });
+    await subscribed;
+    channel.track({ peer_id: this.myPeerId });
+  }
+
+  // Rebuild livePeers from the presence state and diff against the previous
+  // set: disappearing peers left; a departed host triggers the election.
+  onPresenceSync_(channel) {
+    const state = channel.presenceState();
+    const ids = new Set();
+    for (const key of Object.keys(state)) {
+      for (const p of state[key] ?? []) {
+        const pid = p.peer_id ?? p.payload?.peer_id;
+        if (pid && pid !== this.myPeerId) ids.add(pid);
+      }
+    }
+    for (const pid of [...this.livePeers]) {
+      if (ids.has(pid)) continue;
+      this.livePeers.delete(pid);
+      if (this.mode === 'host') {
+        this.core?.peerLeft(pid);
+      } else if (pid === this.hostPeerId) {
+        this.hostPeerId = null;
+        this.beginElection_();
+      }
+    }
+    for (const pid of ids) this.livePeers.add(pid);
+  }
+
+  relaySend({ to, msg }) {
+    try {
+      this.relayChannel?.send({ type: 'broadcast', event: 'm', payload: { from: this.myPeerId, to: to ?? null, msg } }).catch?.(() => {});
+    } catch {}
+  }
+
+  sendHelloRelay_(attempt = 0) {
+    if (this.stopped || this.mode !== 'join' || this.hostPeerId) return;
+    if (attempt > 12) return;
+    this.relaySend({ msg: { t: 'hello', name: this.name, clientId: this.clientId } });
+    this.timers.push(setTimeout(() => this.sendHelloRelay_(attempt + 1), 500));
+  }
+
+  relayPing_(peerId) {
+    return new Promise((resolve, reject) => {
+      const ts = Date.now() + ':' + Math.random().toString(36).slice(2, 6);
+      const timer = setTimeout(() => {
+        this.pendingPings.delete(ts);
+        reject(new Error('ping timeout'));
+      }, 3000);
+      this.pendingPings.set(ts, (ms) => {
+        clearTimeout(timer);
+        resolve(ms);
+      });
+      this.relaySend({ to: peerId, msg: { t: '__ping', ts } });
+    });
+  }
+
+  // ---------- incoming data ----------
+
+  onData_(data, from, to = null) {
+    // Relay-level ping/pong (host RTT measurement over the channel).
+    if (data && data.t === '__ping') {
+      this.relaySend({ to: from, msg: { t: '__pong', ts: data.ts } });
+      return;
+    }
+    if (data && data.t === '__pong') {
+      const resolve = this.pendingPings?.get(data.ts);
+      if (resolve) {
+        this.pendingPings.delete(data.ts);
+        resolve(Date.now() - data.ts);
+      }
+      return;
+    }
+    if (this.mode === 'host') {
+      this.core?.handleRemote(from, data);
+      return;
+    }
+    if (!data || typeof data !== 'object') return;
+    if (to && to !== this.myPeerId) return; // addressed to another joiner
+    if (data.t === 'adopted') {
+      // Hand-off: the sender is the new host. Only meaningful while we're
+      // electing (a stray one from a random peer is ignored).
+      if (this.election && this.livePeers.has(from)) {
+        this.endElection_(from);
+      }
+      return;
+    }
+    if (data.t === 'welcome' && !this.hostPeerId) {
+      // First `welcome` wins: its sender is the host for the rest of the
+      // session; everything from other peers is ignored from now on.
+      this.hostPeerId = from;
+      this.attempts = 0;
+      this.clearTimers_();
+      this.status_('connected');
+      this.armLiveness_();
+    }
+    if (from !== this.hostPeerId) return; // only host traffic reaches the app
+    this.lastSeen = Date.now();
+    this.onMessage(data);
+  }
+
+  // ---------- host core ----------
+
   async startCore_({ name, clientId, adopt = null }) {
     // Host code is heavy (game engine + word lists) — load it only when
     // actually hosting so joiners never download it.
@@ -122,9 +270,7 @@ export class Net {
       name,
       clientId,
       adopt,
-      sendTo: (peerId, obj) => {
-        this.action?.send(obj, { target: peerId }).catch(() => {});
-      },
+      sendTo: (peerId, obj) => this.relaySend({ to: peerId, msg: obj }),
       onMessage: (obj) => {
         this.lastSeen = Date.now();
         // The loopback must not deliver live references: the session mutates
@@ -133,103 +279,10 @@ export class Net {
         // Remote peers get serialized copies from the transport — match that.
         this.onMessage(structuredClone(obj));
       },
-      pingPeer: async (peerId) => this.room.ping(peerId),
+      pingPeer: (peerId) => this.relayPing_(peerId),
     });
     this.timers.push(setInterval(() => this.core?.tick().catch(() => {}), PING_INTERVAL_MS));
     this.status_('connected');
-  }
-
-  // Create the Trystero room and wire its events (also used when rejoining).
-  openRoom_(code) {
-    this.room = joinRoom({ appId: APP_ID }, code);
-    this.action = this.room.makeAction('m');
-    this.wireJoinHandlers_();
-    this.errorUnsub = this.room.onError(() => this.onRelayError_());
-  }
-
-  wireJoinHandlers_() {
-    this.unwireRoomHandlers_();
-    this.joinedUnsub = this.room.onPeerJoin(({ peerId }) => this.onPeerJoin_(peerId));
-    this.leftUnsub = this.room.onPeerLeave(({ peerId }) => this.onPeerLeave_(peerId));
-    this.msgUnsub = this.action.onMessage((data, ctx) => this.onData_(data, ctx.peerId));
-  }
-
-  // Join-mode handlers → host-mode handlers (adoption swaps these in place;
-  // the Trystero room object and its mesh connections are kept).
-  wireHostHandlers_() {
-    this.unwireRoomHandlers_();
-    // Host mode doesn't need join/leave mesh events for its own wiring: the
-    // core learns peers through hellos and leaves (peerLeft needs them though).
-    this.joinedUnsub = this.room.onPeerJoin(() => {});
-    this.leftUnsub = this.room.onPeerLeave(({ peerId }) => this.core?.peerLeft(peerId));
-    this.msgUnsub = this.action.onMessage((data, ctx) => this.onData_(data, ctx.peerId));
-  }
-
-  unwireRoomHandlers_() {
-    for (const u of [this.joinedUnsub, this.leftUnsub, this.msgUnsub]) {
-      try {
-        u?.();
-      } catch {}
-    }
-    this.joinedUnsub = this.leftUnsub = this.msgUnsub = null;
-  }
-
-  // ---------- incoming data ----------
-
-  onData_(data, peerId) {
-    if (this.mode === 'host') {
-      this.core?.handleRemote(peerId, data);
-      return;
-    }
-    if (!data || typeof data !== 'object') return;
-    if (data.t === 'adopted') {
-      // Hand-off: the sender is the new host. Only meaningful while we're
-      // electing (a stray one from a random peer is ignored).
-      if (this.election && this.livePeers.has(peerId)) {
-        this.endElection_(peerId);
-      }
-      return;
-    }
-    if (data.t === 'welcome' && !this.hostPeerId) {
-      // First `welcome` wins: its sender is the host for the rest of the
-      // session; everything from other peers is ignored from now on.
-      this.hostPeerId = peerId;
-      this.attempts = 0;
-      this.disarmHelloTimeout_();
-      this.status_('connected');
-    }
-    if (peerId !== this.hostPeerId) return; // only host traffic reaches the app
-    this.lastSeen = Date.now();
-    this.onMessage(data);
-  }
-
-  onPeerJoin_(peerId) {
-    this.livePeers.add(peerId);
-    if (this.mode !== 'join' || this.stopped) return;
-    // Mesh transport: this may be the host or another joiner. Hello goes to
-    // everyone; only the host answers it.
-    this.action?.send({ t: 'hello', name: this.name, clientId: this.clientId }, { target: peerId }).catch(() => {});
-  }
-
-  onPeerLeave_(peerId) {
-    if (this.mode === 'host') {
-      this.core?.peerLeft(peerId);
-      return;
-    }
-    this.livePeers.delete(peerId);
-    if (this.stopped) return;
-    if (peerId === this.hostPeerId) {
-      this.hostPeerId = null;
-      this.beginElection_();
-    }
-  }
-
-  onRelayError_() {
-    if (this.mode === 'join' && !this.hostPeerId && !this.election) {
-      this.scheduleRejoin_('Signaling relays are unreachable. Check your connection and try again.');
-    }
-    // Connected sessions ride the data channels; a relay blip mid-session
-    // doesn't matter, and the liveness watchdog catches real drops.
   }
 
   // ---------- host hand-off (election + adoption) ----------
@@ -238,18 +291,17 @@ export class Net {
     this.clearTimers_();
     this.election = { failed: new Set(), timer: null };
     this.status_('reconnecting');
-    this.timers.push(setTimeout(() => this.attemptElection_(), ELECTION_SETTLE_MS));
+    this.timers.push(setTimeout(() => this.attemptElection_(), 1200));
   }
 
   attemptElection_() {
     if (this.stopped || this.mode !== 'join' || !this.election || this.hostPeerId) return;
     const snap = this.shadow?.snapshot();
     if (!snap || !snap.oldHostId) {
-      // No shadow to hand off (shouldn't happen after a welcome) — fall back.
       this.scheduleRejoin_('Lost the host. If the room is still open, rejoin with the code.');
       return;
     }
-    const target = pickHost(snap.players, snap.selfId, snap.hostId, this.livePeers, this.election.failed);
+    const target = pickHost(snap.players, snap.selfId, snap.oldHostId, this.livePeers, this.election.failed);
     if (!target) {
       this.scheduleRejoin_('Lost the host. If the room is still open, rejoin with the code.');
       return;
@@ -260,7 +312,7 @@ export class Net {
       this.election.timer = setTimeout(() => {
         if (this.hostPeerId || this.stopped || this.mode !== 'join') return;
         this.adopt_(snap);
-      }, ELECTION_ADOPT_GUARD_MS);
+      }, 500);
       this.timers.push(this.election.timer);
       return;
     }
@@ -270,7 +322,7 @@ export class Net {
       if (this.hostPeerId || this.stopped || this.mode !== 'join' || !this.election) return;
       this.election.failed.add(target.id);
       this.attemptElection_();
-    }, ELECTION_ATTEMPT_TIMEOUT_MS);
+    }, 6000);
     this.timers.push(this.election.timer);
   }
 
@@ -289,13 +341,11 @@ export class Net {
     this.election = null;
     // Announce first (single ordered channel): everyone switches their host
     // to us before the new core's state broadcasts arrive.
-    this.action?.send({ t: 'adopted' }).catch(() => {});
-    this.wireHostHandlers_();
+    this.relaySend({ msg: { t: 'adopted' } });
     this.mode = 'host';
     try {
       await this.startCore_({ name: this.name, clientId: this.clientId, adopt: snap });
     } catch (err) {
-      // Adoption failed (e.g. game data couldn't load) — nothing else to try.
       this.fail_('Could not take over the room: ' + (err?.message || 'unknown error'));
     }
   }
@@ -327,9 +377,16 @@ export class Net {
 
   async rejoin_(failMessage) {
     if (this.stopped || this.mode !== 'join') return;
-    this.teardownRoom_();
-    this.openRoom_(this.code);
+    this.teardownAll_();
+    try {
+      await this.openRelay_(this.code);
+    } catch {
+      this.fail_(failMessage);
+      return;
+    }
     this.lastSeen = Date.now();
+    this.sendHelloRelay_();
+    this.armLiveness_();
     this.armHelloTimeout_(failMessage);
   }
 
@@ -337,14 +394,6 @@ export class Net {
     this.timers.push(setTimeout(() => {
       if (!this.stopped && !this.hostPeerId) this.fail_(failMessage);
     }, HELLO_TIMEOUT_MS));
-  }
-
-  disarmHelloTimeout_() {
-    this.timers = this.timers.filter((t) => {
-      clearTimeout(t);
-      return false;
-    });
-    this.armLiveness_();
   }
 
   armLiveness_() {
@@ -357,14 +406,14 @@ export class Net {
   fail_(message) {
     this.stopped = true;
     this.clearTimers_();
-    this.teardownRoom_();
+    this.teardownAll_();
     this.status_('failed', 0, message);
   }
 
   hardClose_() {
     this.stopped = true;
     this.clearTimers_();
-    this.teardownRoom_();
+    this.teardownAll_();
   }
 
   clearTimers_() {
@@ -375,17 +424,14 @@ export class Net {
     this.timers = [];
   }
 
-  teardownRoom_() {
-    this.unwireRoomHandlers_();
-    try {
-      this.errorUnsub?.();
-    } catch {}
-    this.errorUnsub = null;
-    const room = this.room;
-    this.room = null;
-    this.action = null;
+  teardownAll_() {
+    const ch = this.relayChannel;
+    this.relayChannel = null;
+    this.relayClient = null;
     this.core = null;
-    if (room) room.leave().catch(() => {});
+    try {
+      ch?.leave();
+    } catch {}
   }
 
   status_(state, delay, message) {
