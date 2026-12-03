@@ -111,7 +111,7 @@ export class MafiaUi extends TableUi {
   }
 
   // Target grid over the living players (optionally including self), styled
-  // like Spyfall's suspect grid. Optionally pre-selects a current choice.
+  // like Mafia's suspect grid. Optionally pre-selects a current choice.
   targetGrid(state, { includeSelf = false, selected = null, onPick }) {
     const lookups = this.lookups();
     const grid = el('div', 'sf-suspects');

@@ -18,7 +18,7 @@ import { clampInt, shuffle, sanitizeSecretWord, GameTimer, ReadyGate } from './s
 
 export const meta = {
   id: 'imposter',
-  name: 'Imposter',
+  name: 'Imposter - clues',
   desc: 'Everyone gets a secret word — the imposter gets a different one. Give clues, discuss, vote the imposter out.',
   category: 'social',
   minPlayers: 3,
@@ -386,6 +386,32 @@ for (const p of PROMPTS) {
 }
 const ALL_WORDS = PROMPTS.flatMap((p) => [p.a, p.b]);
 
+// Draw the two words for a round according to the difficulty setting.
+// easy: a curated pair. medium: any two words of one category. hard: any two
+// words of the whole pack. Distinct indices are picked without a loop so a
+// constant rng (tests) can never spin. Shared with Imposter - questions.
+export function drawPair(rng, difficulty) {
+  const at = (arr) => Math.floor(rng() * arr.length);
+  const twoFrom = (pool) => {
+    const i = Math.floor(rng() * pool.length);
+    let j = Math.floor(rng() * (pool.length - 1));
+    if (j >= i) j += 1; // distinct, no loop
+    return [pool[i], pool[j]];
+  };
+  if (difficulty === 'hard') {
+    const [a, b] = twoFrom(ALL_WORDS);
+    return { a, b, cat: 'Mixed' };
+  }
+  if (difficulty === 'medium') {
+    const cats = [...WORDS_BY_CAT.keys()];
+    const cat = cats[at(cats)];
+    const [a, b] = twoFrom(WORDS_BY_CAT.get(cat));
+    return { a, b, cat };
+  }
+  const p = PROMPTS[at(PROMPTS)];
+  return { a: p.a, b: p.b, cat: p.cat };
+}
+
 export function create(ctx) {
   return new Imposter(ctx);
 }
@@ -411,6 +437,7 @@ class Imposter {
     this.clueTurn = null; // 'one' mode: whose turn it is to give a clue
     this.missed = new Set(); // 'one' mode: ids whose turn elapsed without a clue
     this.revealOrder = []; // ids in the order their clues became public
+    this.callVotes = new Set(); // ids calling for the imposter vote (majority starts it)
     this.votes = new Map(); // voter id -> suspect id (vote phase)
     this.accused = null; // the caught imposter during guess
     this.result = null;
@@ -456,32 +483,6 @@ class Imposter {
     return true;
   }
 
-  // Draw the two words for this round according to the difficulty setting.
-  // easy: a curated pair. medium: any two words of one category. hard: any two
-  // words of the whole pack. Distinct indices are picked without a loop so a
-  // constant rng (tests) can never spin.
-  drawWords() {
-    const at = (arr) => Math.floor(this.rng() * arr.length);
-    const twoFrom = (pool) => {
-      const i = Math.floor(this.rng() * pool.length);
-      let j = Math.floor(this.rng() * (pool.length - 1));
-      if (j >= i) j += 1; // distinct, no loop
-      return [pool[i], pool[j]];
-    };
-    if (this.settings.difficulty === 'hard') {
-      const [a, b] = twoFrom(ALL_WORDS);
-      return { a, b, cat: 'Mixed' };
-    }
-    if (this.settings.difficulty === 'medium') {
-      const cats = [...WORDS_BY_CAT.keys()];
-      const cat = cats[at(cats)];
-      const [a, b] = twoFrom(WORDS_BY_CAT.get(cat));
-      return { a, b, cat };
-    }
-    const p = PROMPTS[at(PROMPTS)];
-    return { a: p.a, b: p.b, cat: p.cat };
-  }
-
   startGame() {
     const roster = this.ctx.players();
     if (roster.length < meta.minPlayers) return; // wait for more players
@@ -489,7 +490,7 @@ class Imposter {
     this.seated = new Set(this.order);
     this.everSeated = new Set(this.order);
     for (const p of roster) this.names.set(p.id, p.name);
-    this.pair = this.drawWords();
+    this.pair = drawPair(this.rng, this.settings.difficulty);
     // Which side of the pair the crew gets is randomized — otherwise regulars
     // learn that the first word is always the crew's.
     const flip = Math.floor(this.rng() * 2) === 1;
@@ -501,6 +502,7 @@ class Imposter {
     this.clues.clear();
     this.revealOrder = [];
     this.missed = new Set();
+    this.callVotes.clear();
     this.clueOrder = shuffle([...this.order], this.rng);
     this.clueTurnIdx = -1;
     this.clueTurn = null;
@@ -618,13 +620,30 @@ class Imposter {
     this.addLog('All clues given — discuss! Someone call the vote when ready.');
   }
 
-  // ---------- play phase: calling the vote ----------
+  // ---------- play phase: calling the vote (itself a vote) ----------
+
+  // A lone player can't force the imposter vote: a majority of the seated
+  // table must call for it. Calling again takes the call back.
+  callNeeded() {
+    return Math.floor(this.seated.size / 2) + 1;
+  }
+
+  startVote() {
+    this.callVotes.clear();
+    this.phase = 'vote';
+    this.votes.clear();
+    this.addLog('The table called the vote — pick the imposter!');
+  }
 
   actionAccuse(player) {
     if (this.phase !== 'play' || !this.seated.has(player.id)) return false;
-    this.phase = 'vote';
-    this.votes.clear();
-    this.addLog(`${this.name(player.id)} called the vote — pick the imposter!`);
+    if (this.callVotes.has(player.id)) this.callVotes.delete(player.id);
+    else this.callVotes.add(player.id);
+    if (this.callVotes.size >= this.callNeeded()) {
+      this.startVote();
+      return true;
+    }
+    this.addLog(`${this.name(player.id)} called for the vote (${this.callVotes.size}/${this.callNeeded()}).`);
     return true;
   }
 
@@ -704,6 +723,7 @@ class Imposter {
     this.roundTimer.clear();
     this.clueTimer.clear();
     this.guessTimer.clear();
+    this.callVotes.clear();
     const winners = imposterWon ? [this.imposter] : this.order.filter((id) => id !== this.imposter);
     this.result = {
       imposterWon,
@@ -767,6 +787,7 @@ class Imposter {
       this.order.splice(idx, 1);
       this.seated.delete(id);
     }
+    this.callVotes.delete(id);
     for (const [voter, target] of [...this.votes]) {
       if (voter === id || target === id) this.votes.delete(voter);
     }
@@ -774,6 +795,8 @@ class Imposter {
     if (id === this.imposter) {
       return this.finish({ imposterWon: false, imposterCaught: false, reason: 'fled' });
     }
+    // With one seat gone the majority may already be reached.
+    if (this.phase === 'play' && this.callVotes.size >= this.callNeeded()) this.startVote();
     if (this.phase === 'turns' && id === this.clueTurn) {
       this.advanceTurn(); // the leaver's turn passes to the next player
     }
@@ -843,6 +866,7 @@ class Imposter {
         out.voted = [...this.votes.keys()];
         out.myVote = this.votes.get(id) ?? null;
       }
+      if (this.phase === 'play') out.called = [...this.callVotes];
       if (this.phase === 'guess') {
         out.accused = this.accused;
         out.deadline = this.guessTimer.deadline || undefined; // the guess window is the clock now

@@ -8,14 +8,14 @@ import * as poker from './poker.js';
 import * as gofish from './gofish.js';
 import * as uno from './uno.js';
 import * as bomber from './bomber.js';
-import * as spyfall from './spyfall.js';
 import * as mafia from './mafia.js';
 import * as imposter from './imposter.js';
+import * as imposterq from './imposterq.js';
 import * as gridrush from './gridrush.js';
 import * as freedraw from './freedraw.js';
 import * as guessthepic from './guessthepic.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, spyfall, mafia, imposter, gridrush, freedraw, guessthepic];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, mafia, imposter, imposterq, gridrush, freedraw, guessthepic];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 

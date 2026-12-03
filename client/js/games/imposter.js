@@ -276,14 +276,19 @@ export class ImposterUi extends TableUi {
       wrap.appendChild(el('span', 'tbl-ready-status', `${(state.voted || []).length}/${count} voted`));
       box.appendChild(wrap);
     } else {
+      const called = state.called || [];
+      const needed = Math.floor((state.players || []).length / 2) + 1;
+      const iCalled = called.includes(this.api.me);
       const actions = el('div', 'tbl-actions');
-      const accuse = el('button', 'tbl-act-alt', '🔔 Call the vote');
+      const accuse = el('button', 'tbl-act-alt', iCalled ? '✓ Vote called — click to back out' : '🔔 Call the vote');
       accuse.type = 'button';
       accuse.addEventListener('click', () => this.api.send('accuse'));
       actions.appendChild(accuse);
+      actions.appendChild(pipsRow(called, this.lookups()));
+      actions.appendChild(el('span', 'tbl-ready-status', `${called.length}/${needed} called for the vote`));
       box.appendChild(actions);
       box.appendChild(el('p', 'im-hint',
-        'Discuss in the chat: whose clue doesn\'t fit the group? Sure you\'ve spotted the imposter? Call the vote.'));
+        'Discuss in the chat: whose clue doesn\'t fit the group? When half the table calls the vote, the imposter vote starts.'));
     }
     return box;
   }
@@ -297,6 +302,8 @@ export class ImposterUi extends TableUi {
     head.appendChild(el('h2', 'tbl-title', caughtMe ? 'Caught! One guess…' : 'The imposter has been caught!'));
     head.appendChild(this.timerNode(state));
     box.appendChild(head);
+
+    box.appendChild(this.roleCard(state)); // your word stays visible while guessing
 
     box.appendChild(this.clueList(state));
     if (caughtMe) {

@@ -329,7 +329,14 @@ test('imposter: vote catches the imposter, then last-chance guess', () => {
   withClues(s, ['p1', 'p2', 'p3']);
 
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'p2' }), false, 'no voting before it is called');
+  // Calling the vote is itself a vote: a lone call does not start it.
   assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+  assert.equal(s.view('p1').phase, 'play', 'one call is not a majority');
+  assert.deepEqual(s.view('p1').called, ['p1'], 'the call is public');
+  assert.equal(s.action(P('p1'), { action: 'accuse' }), true, 'calling again takes the call back');
+  assert.deepEqual(s.view('p1').called, [], 'the call was backed out');
+  assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+  assert.equal(s.action(P('p2'), { action: 'accuse' }), true, 'majority reached');
   assert.equal(s.view('p1').phase, 'vote');
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'p1' }), false, 'no self-vote');
   assert.equal(s.action(P('p1'), { action: 'vote', suspect: 'zz' }), false, 'no unknown suspect');
@@ -367,7 +374,8 @@ test('imposter: wrong guess or giving up - crew wins', () => {
     const imp = imposterOf(s);
     const crew = crewIds(s, ['p1', 'p2', 'p3']);
     withClues(s, ['p1', 'p2', 'p3']);
-    s.action(P('p1'), { action: 'accuse' });
+    assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+    assert.equal(s.action(P('p2'), { action: 'accuse' }), true, 'majority starts the vote');
     voteAll(s, ['p1', 'p2', 'p3'], (id) => (id === imp ? crew[0] : imp));
     assert.equal(s.action(P(imp), guessAction), true);
     const v = s.view('p1');
@@ -379,6 +387,28 @@ test('imposter: wrong guess or giving up - crew wins', () => {
   }
 });
 
+test('imposter: call-the-vote majority - leaver can push it over the line', () => {
+  const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
+  for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
+  withClues(s, ['p1', 'p2', 'p3', 'p4']);
+  // 4 seated → 3 calls needed.
+  assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+  assert.equal(s.action(P('p2'), { action: 'accuse' }), true);
+  assert.equal(s.view('p1').phase, 'play', '2/3 is not a majority of 4');
+  assert.equal(s.action(P('p3'), { action: 'accuse' }), true);
+  assert.equal(s.view('p1').phase, 'vote', '3/4 is a majority');
+
+  // Two calls pending (2/3 needed after a leaver) + a leaver → vote starts.
+  const { s: s2 } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
+  for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s2, id);
+  withClues(s2, ['p1', 'p2', 'p3', 'p4']);
+  s2.action(P('p1'), { action: 'accuse' });
+  s2.action(P('p2'), { action: 'accuse' });
+  assert.equal(s2.view('p1').phase, 'play');
+  s2.playerLeft('p4'); // not the imposter (rng 0 deals p2), 3 seated → 2 needed
+  assert.equal(s2.view('p1').phase, 'vote', 'the leaver pushed the call over the majority');
+});
+
 test('imposter: wrong or split vote - the imposter escapes', () => {
   // Wrong target (4 players: the crew vote one of their own).
   {
@@ -386,7 +416,9 @@ test('imposter: wrong or split vote - the imposter escapes', () => {
     for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
     const imp = imposterOf(s);
     withClues(s, ['p1', 'p2', 'p3', 'p4']);
-    s.action(P('p1'), { action: 'accuse' });
+    assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+    assert.equal(s.action(P('p2'), { action: 'accuse' }), true);
+    assert.equal(s.action(P('p3'), { action: 'accuse' }), true, 'majority starts the vote');
     const others = ['p1', 'p2', 'p3', 'p4'].filter((id) => id !== imp);
     // Everyone votes others[0] (who votes others[1] — no self-votes); that is
     // a crew member with the most votes → imposter wins.
@@ -402,7 +434,9 @@ test('imposter: wrong or split vote - the imposter escapes', () => {
     const { s } = makeSession([P('p1'), P('p2'), P('p3'), P('p4')], { rng: () => 0 });
     for (const id of ['p1', 'p2', 'p3', 'p4']) ready(s, id);
     withClues(s, ['p1', 'p2', 'p3', 'p4']);
-    s.action(P('p1'), { action: 'accuse' });
+    assert.equal(s.action(P('p1'), { action: 'accuse' }), true);
+    assert.equal(s.action(P('p2'), { action: 'accuse' }), true);
+    assert.equal(s.action(P('p3'), { action: 'accuse' }), true, 'majority starts the vote');
     // A perfect circle: p1→p2, p2→p3, p3→p4, p4→p1 — one vote each.
     voteAll(s, ['p1', 'p2', 'p3', 'p4'], (id) => {
       const order = ['p1', 'p2', 'p3', 'p4'];

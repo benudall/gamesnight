@@ -33,8 +33,8 @@ test('settings carryover: play again keeps the previous round settings', () => {
 
 test('settings carryover: survives the lobby, other games unaffected, aborts keep config', () => {
   const gm = new GameManager({ room: makeRoom(['p1', 'p2', 'p3']) });
-  gm.start('spyfall');
-  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { spyCount: 2, askSeconds: 20 } });
+  gm.start('mafia');
+  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { mafiaCount: 2, doctor: false } });
   gm.endGame();
 
   // A different game does not inherit another game's settings.
@@ -46,17 +46,17 @@ test('settings carryover: survives the lobby, other games unaffected, aborts kee
   gm.endGame();
   gm.toLobby();
   assert.equal(gm.phase, 'lobby');
-  gm.start('spyfall');
-  assert.equal(gm.session.view('p1').settings.spyCount, 2, 'spyfall keeps its own settings');
-  assert.equal(gm.session.view('p1').settings.askSeconds, 20);
+  gm.start('mafia');
+  assert.equal(gm.session.view('p1').settings.mafiaCount, 2, 'mafia keeps its own settings');
+  assert.equal(gm.session.view('p1').settings.doctor, false);
 
   // Aborted rounds (quit vote, leavers) keep the config too.
-  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { roundMinutes: 5 } });
+  gm.action({ id: 'p1' }, { action: 'setSettings', settings: { nightSeconds: 10 } });
   gm.abortGame('Quit vote passed.');
   assert.equal(gm.phase, 'lobby');
-  gm.start('spyfall');
-  assert.equal(gm.session.view('p1').settings.roundMinutes, 5, 'settings survive an abort');
-  assert.equal(gm.session.view('p1').settings.spyCount, 2);
+  gm.start('mafia');
+  assert.equal(gm.session.view('p1').settings.nightSeconds, 10, 'settings survive an abort');
+  assert.equal(gm.session.view('p1').settings.mafiaCount, 2);
 });
 
 test('settings carryover: saved values are re-clamped, garbage keys dropped', () => {

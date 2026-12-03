@@ -7,9 +7,9 @@ import { PokerUi } from './poker.js';
 import { GoFishUi } from './gofish.js';
 import { UnoUi } from './uno.js';
 import { BomberUi } from './bomber.js';
-import { SpyfallUi } from './spyfall.js';
 import { MafiaUi } from './mafia.js';
 import { ImposterUi } from './imposter.js';
+import { ImposterQUi } from './imposterq.js';
 import { GridRushUi } from './gridrush.js';
 import { FreeDrawUi } from './freedraw.js';
 import { GuessThePicUi } from './guessthepic.js';
@@ -22,9 +22,9 @@ export const GAME_UIS = {
   gofish: GoFishUi,
   uno: UnoUi,
   bomber: BomberUi,
-  spyfall: SpyfallUi,
   mafia: MafiaUi,
   imposter: ImposterUi,
+  imposterq: ImposterQUi,
   gridrush: GridRushUi,
   freedraw: FreeDrawUi,
   guessthepic: GuessThePicUi,
