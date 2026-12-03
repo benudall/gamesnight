@@ -501,6 +501,12 @@ function showJoin(message) {
   joinScreen.classList.remove('hidden');
   joinStatus.textContent = message || '';
   joinStatus.classList.toggle('error', Boolean(message));
+  // Remembered name back into the form: auto-join paths (shared link) never
+  // filled the input, and returning from a room should not lose the name.
+  if (!nameInput.value) {
+    const remembered = loadProfile()?.name;
+    if (remembered) nameInput.value = remembered;
+  }
 }
 
 // Host path: the room is open — display the code everywhere it matters.
@@ -602,7 +608,10 @@ function onMessage(msg) {
       const p = msg.player;
       if (!p || !players.has(p.id)) break; // stale update
       players.set(p.id, p);
-      if (p.id === selfId) saveProfile({ name: p.name, color: p.color }); // confirmed own profile
+      if (p.id === selfId) {
+        saveProfile({ name: p.name, color: p.color }); // confirmed own profile
+        nameInput.value = p.name; // join form shows the current name after leave
+      }
       renderRoster();
       cursors.update(p.id, p.name, p.color);
       chat.refresh(); // past messages show the player's new name/color
