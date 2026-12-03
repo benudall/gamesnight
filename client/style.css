@@ -77,7 +77,7 @@ button:hover { filter: brightness(1.08); }
 .brand { font-weight: 800; font-size: 16px; }
 .brand .accent { color: var(--accent); }
 #room-chip {
-  width: auto; margin: 0; padding: 6px 12px; font-size: 13px; font-weight: 700;
+  width: auto; margin: 0 0 0 auto; padding: 6px 12px; font-size: 13px; font-weight: 700;
   background: rgba(6, 214, 160, 0.1); border: 1px solid rgba(6, 214, 160, 0.4);
   color: var(--accent); display: flex; align-items: center; gap: 6px; cursor: pointer;
 }
@@ -90,7 +90,7 @@ button:hover { filter: brightness(1.08); }
 .dot.warn { background: #f4b400; }
 .dot.bad { background: var(--danger); }
 #settings-btn {
-  width: auto; margin: 0 0 0 auto; padding: 7px 10px; font-size: 13px;
+  width: auto; margin: 0; padding: 7px 10px; font-size: 13px;
   background: transparent; color: var(--muted); border: 1px solid var(--line);
   display: flex; align-items: center;
 }
@@ -111,8 +111,6 @@ button:hover { filter: brightness(1.08); }
   margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
 }
 #settings-pop label { margin: 13px 0 5px; }
-#settings-code { padding: 8px 10px; font-size: 13px; color: var(--muted); }
-#settings-code:focus { border-color: #2a3040; box-shadow: none; }
 #settings-name-row { display: flex; gap: 8px; }
 #settings-name-row input { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; font-size: 14px; }
 #settings-name-save { width: auto; margin: 0; padding: 8px 14px; font-size: 13px; }
@@ -124,12 +122,6 @@ button:hover { filter: brightness(1.08); }
 .swatch:hover { filter: brightness(1.15); }
 .swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
 .swatch:disabled { opacity: 0.22; cursor: default; filter: grayscale(0.6); }
-#settings-pop .check-row {
-  display: flex; align-items: center; gap: 9px; margin: 14px 0 0;
-  text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 600;
-  color: var(--text); cursor: pointer;
-}
-#settings-pop .check-row input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
 .muted { color: var(--muted); font-weight: 400; }
 #leave-btn {
   width: 100%; margin: 16px 0 0; padding: 9px; font-size: 13.5px;
@@ -206,7 +198,22 @@ button:hover { filter: brightness(1.08); }
 .count { color: #5b6474; font-size: 11px; }
 #players-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 #players-list li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.player-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.player-dot { width: 1em; height: 1em; border-radius: 50%; flex: none; }
+/* Host marker: circle outline (same 10px box as the dots) with the star
+   filling its interior, both drawn in the player's color via currentColor. */
+.player-dot.is-host {
+  border: 1px solid currentColor;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.player-dot.is-host::after {
+  content: '';
+  width: 100%; height: 100%;
+  background: currentColor;
+  clip-path: polygon(50% 0%, 61.2% 34.5%, 97.5% 34.5%, 68.2% 55.9%, 79.4% 90.5%, 50% 69.1%, 20.6% 90.5%, 31.8% 55.9%, 2.5% 34.5%, 38.8% 34.5%);
+}
 .player-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-ping {
   flex: none; font-size: 11px; color: #5b6474;

@@ -19,12 +19,12 @@ Player C (browser) ──┘   play: direct WebRTC data channels
 
 1. Open the site: `https://<user>.github.io/<repo>/`
 2. Switch to **Host a room**, enter your name, click **Start a room**.
-3. A 6-character room code appears in the top bar — click it to copy. Keep the tab open; closing it ends the room.
+3. A 6-character room code appears in the top bar — click it to copy. The code is also added to the URL (`?room=XXXXXX`), so the address bar link is itself the invite. Keep the tab open; closing it ends the room.
 
 **Players**
 
-1. Open the site.
-2. Enter your name + the room code. Done — no host interaction needed.
+1. Open the invite link (or the site + the room code — it is pre-filled from the URL).
+2. Enter your name and join. With a name already saved in the browser, loading an invite link joins the room immediately — no clicks. No host interaction needed.
 
 ## Development
 

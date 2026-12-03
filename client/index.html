@@ -37,11 +37,11 @@
   <div id="game-screen" class="screen hidden">
     <header id="topbar">
       <span class="brand">Games<span class="accent">Night</span></span>
+      <div id="quit-vote" class="hidden"></div>
+      <span id="conn-status"><span id="conn-dot" class="dot"></span><span id="conn-text"></span></span>
       <button id="room-chip" class="hidden" type="button" title="Copy room code">
         <span class="chip-label">Room</span> <span id="room-chip-code" class="code"></span>
       </button>
-      <div id="quit-vote" class="hidden"></div>
-      <span id="conn-status"><span id="conn-dot" class="dot"></span><span id="conn-text"></span></span>
       <button id="settings-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-pop" title="Settings">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -52,9 +52,6 @@
     <div id="settings-pop" class="hidden" role="dialog" aria-label="Settings">
       <h2>Settings</h2>
 
-      <label for="settings-code">Room code</label>
-      <input id="settings-code" class="code" readonly tabindex="-1">
-
       <label for="settings-name">Your name</label>
       <div id="settings-name-row">
         <input id="settings-name" maxlength="16" autocomplete="off">
@@ -63,11 +60,6 @@
 
       <label id="settings-color-label">Player color</label>
       <div id="settings-colors" aria-labelledby="settings-color-label"></div>
-
-      <label class="check-row" for="settings-cursors">
-        <input id="settings-cursors" type="checkbox">
-        Show cursors in games <span class="muted">(always on in Free Draw)</span>
-      </label>
 
       <button id="leave-btn" type="button">Leave room</button>
     </div>

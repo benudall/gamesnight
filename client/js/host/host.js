@@ -117,7 +117,7 @@ class HostCore {
       players: this.room.roster(),
       chat: this.room.chat,
     });
-    this.room.broadcast({ t: 'leave', id: adopt.oldHostId });
+    this.room.broadcast({ t: 'leave', id: adopt.oldHostId, hostId: this.self.id });
     this.room.broadcast({ t: 'system', text: `${adopt.oldHostName} left` });
     this.room.broadcast({ t: 'system', text: `${this.self.name} is now the host` });
     if (adopt.hadGame) {

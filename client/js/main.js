@@ -34,6 +34,7 @@ let activeGame = null; // { id, api, ui } while a game session is on screen
 let endedState = null; // last `ended` message: { game, votes } — results-screen vote
 let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
 let gameMeta = { turn: null, master: null }; // drives roster badges
+let hostId = null; // current host's player id (drives the roster star)
 
 // Duplicated in client/js/host/room.js — keep in sync.
 const PALETTE = [
@@ -84,20 +85,13 @@ function showGameView() {
 
 // ---------- cursor visibility ----------
 
-// Player cursors are a lobby feature: always on there, hidden during games
-// unless explicitly enabled in settings — except Free Draw, where seeing who
-// is drawing where is part of the game, so they are always shown. While the
-// custom cursors are hidden the native pointer is restored (the board
-// normally hides it).
-const CURSORS_KEY = 'gamesnight.cursorsInGames';
-let cursorsInGames = false;
-try {
-  cursorsInGames = localStorage.getItem(CURSORS_KEY) === '1';
-} catch {} // private mode — default to off
-
+// Player cursors are a lobby feature: always on there, hidden during games —
+// except Free Draw, where seeing who is drawing where is part of the game, so
+// they are always shown. While the custom cursors are hidden the native
+// pointer is restored (the board normally hides it).
 function applyCursorVisibility() {
   const inLobby = !lobbyView.classList.contains('hidden');
-  const show = inLobby || cursorsInGames || activeGame?.id === 'freedraw';
+  const show = inLobby || activeGame?.id === 'freedraw';
   cursorLayer.classList.toggle('hidden', !show);
   board.classList.toggle('native-cursor', !show);
 }
@@ -207,7 +201,6 @@ function startGameUi(gameId) {
 
 const settingsBtn = $('settings-btn');
 const settingsPop = $('settings-pop');
-const settingsCode = $('settings-code');
 const settingsName = $('settings-name');
 const settingsColors = $('settings-colors');
 
@@ -222,7 +215,6 @@ function setSettingsOpen(open) {
 }
 
 function renderSettings() {
-  settingsCode.value = roomCode || '—';
   const me = players.get(selfId);
   settingsName.value = me ? me.name : '';
   renderColorSwatches();
@@ -282,21 +274,24 @@ settingsName.addEventListener('keydown', (e) => {
   }
 });
 
-const settingsCursors = $('settings-cursors');
-settingsCursors.checked = cursorsInGames;
-settingsCursors.addEventListener('change', () => {
-  cursorsInGames = settingsCursors.checked;
-  try {
-    localStorage.setItem(CURSORS_KEY, cursorsInGames ? '1' : '0');
-  } catch {}
-  applyCursorVisibility();
-});
-
 $('leave-btn').addEventListener('click', () => {
   setSettingsOpen(false);
   net.close();
   resetSession();
+  putRoomInUrl(''); // left on purpose — a reload must not auto-rejoin
   showJoin('');
+});
+
+// ---------- leave warning (host only) ----------
+
+// The room lives in the host's tab: closing or refreshing it ends the session
+// and forces a host hand-off election. Ask before letting the host leave.
+// (Browsers render their own generic dialog — the text here is not shown.)
+window.addEventListener('beforeunload', (e) => {
+  if (net.mode !== 'host' || net.stopped) return;
+  e.preventDefault();
+  e.returnValue = ''; // required by Chrome
+  return '';
 });
 
 // ---------- room code chip (host only) ----------
@@ -372,11 +367,54 @@ function getClientId() {
   return id;
 }
 
-// Pre-fill the join form from the last session (values stay editable; joining
-// is still an explicit click).
+// ---------- room code in the URL ----------
+
+// The room code lives in the URL (?room=XXXXXX) so a shared link carries the
+// room: load it with a saved name and you join the room immediately; without
+// a saved name you get the join form with the code already filled in.
+// replaceState (not pushState) keeps history clean — back must leave the
+// site, not replay a join.
+const ROOM_PARAM = 'room';
+
+function roomCodeFromUrl() {
+  try {
+    return normalizeCode(new URLSearchParams(window.location.search).get(ROOM_PARAM));
+  } catch {
+    return '';
+  }
+}
+
+function putRoomInUrl(code) {
+  try {
+    const url = new URL(window.location.href);
+    const raw = normalizeCode(code);
+    if (raw) url.searchParams.set(ROOM_PARAM, raw);
+    else url.searchParams.delete(ROOM_PARAM);
+    history.replaceState(null, '', url);
+  } catch {} // e.g. file:// — best effort
+}
+
+// ---------- join flow boot ----------
+
 const rememberedProfile = loadProfile();
-if (rememberedProfile?.name) nameInput.value = rememberedProfile.name;
-if (rememberedProfile?.code) codeInput.value = formatCodeInput(rememberedProfile.code);
+const urlRoom = roomCodeFromUrl();
+
+if (rememberedProfile?.name && isValidCode(urlRoom)) {
+  // Shared link + remembered name: skip the form and join right away.
+  resetSession();
+  saveProfile({ name: rememberedProfile.name });
+  roomCode = formatCodeInput(urlRoom);
+  saveProfile({ code: roomCode });
+  showRoomChip(roomCode);
+  showGame();
+  net.join({ code: urlRoom, name: rememberedProfile.name, clientId: getClientId() });
+} else {
+  // No room in the URL (or no saved name): show the join form, prefilled —
+  // values stay editable and joining is still an explicit click.
+  if (rememberedProfile?.name) nameInput.value = rememberedProfile.name;
+  if (urlRoom) codeInput.value = formatCodeInput(urlRoom);
+  else if (rememberedProfile?.code) codeInput.value = formatCodeInput(rememberedProfile.code);
+}
 
 $('join-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -411,6 +449,8 @@ $('join-form').addEventListener('submit', async (e) => {
   }
   roomCode = formatCodeInput(code);
   saveProfile({ code: roomCode });
+  putRoomInUrl(code);
+  showRoomChip(roomCode);
   showGame();
   net.join({ code, name, clientId: getClientId() });
 });
@@ -459,6 +499,7 @@ function showJoin(message) {
 function onHosted(code) {
   roomCode = formatCodeInput(code);
   saveProfile({ code: roomCode });
+  putRoomInUrl(code);
   showRoomChip(roomCode);
 }
 
@@ -471,6 +512,7 @@ function resetSession() {
   players.clear();
   pings.clear();
   selfId = null;
+  hostId = null;
   lobbyState = null;
   shadow.reset();
   setSettingsOpen(false);
@@ -489,6 +531,7 @@ function onMessage(msg) {
   switch (msg.t) {
     case 'welcome': {
       selfId = msg.you;
+      hostId = msg.hostId ?? null;
       players.clear();
       for (const p of msg.players) players.set(p.id, p);
       // Reconnect: the roster ids changed, so stale turn/master badges and a
@@ -527,6 +570,9 @@ function onMessage(msg) {
       const p = players.get(msg.id);
       if (!p) break;
       players.delete(msg.id);
+      // Rides along on the host-hand-off leave: the departing host's successor
+      // announces itself so the roster star moves with the new host.
+      if (msg.hostId) hostId = msg.hostId;
       renderRoster();
       if (!activeGame) renderLobby();
       cursors.remove(msg.id);
@@ -545,6 +591,7 @@ function onMessage(msg) {
     }
     case 'pings': {
       for (const [id, ms] of Object.entries(msg.pings || {})) pings.set(id, ms);
+      if (msg.hostId) hostId = msg.hostId;
       renderRoster();
       break;
     }
@@ -644,8 +691,14 @@ function renderRoster() {
     const li = document.createElement('li');
     if (gameMeta.turn === p.id) li.classList.add('is-turn');
     const dot = document.createElement('span');
-    dot.className = 'player-dot';
-    dot.style.background = p.color;
+    if (p.id === hostId) {
+      // Host: star inside a circle outline, both in the player's color.
+      dot.className = 'player-dot is-host';
+      dot.style.color = p.color;
+    } else {
+      dot.className = 'player-dot';
+      dot.style.background = p.color;
+    }
     const name = document.createElement('span');
     name.className = 'player-name';
     name.textContent = p.name + (p.id === selfId ? ' (you)' : '');
