@@ -550,13 +550,16 @@ function onMessage(msg) {
       if (activeGame?.api) activeGame.api.me = selfId;
       const me = players.get(selfId);
       // Ask for our remembered color back (no-op when the server assigned it
-      // already); if someone took it meanwhile the server warns and we keep
-      // the assigned one.
+      // already); the host confirms via a follow-up `update`, which is what
+      // saves it. Only adopt the assigned color when there is no valid
+      // remembered one — overwriting up front would erase the choice
+      // whenever the reclaim fails (color taken, request dropped).
       const rememberedColor = loadProfile()?.color;
       if (me) {
-        saveProfile({ color: me.color });
         if (rememberedColor && PALETTE.includes(rememberedColor) && rememberedColor !== me.color) {
           net.send({ t: 'color', color: rememberedColor });
+        } else {
+          saveProfile({ color: me.color });
         }
       }
       renderRoster();

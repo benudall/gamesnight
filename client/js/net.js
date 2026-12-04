@@ -277,12 +277,22 @@ export class Net {
     // Host code is heavy (game engine + word lists) — load it only when
     // actually hosting so joiners never download it.
     const { startHost } = await import('./host/host.js');
+    // The core dispatches its own `welcome` synchronously during construction
+    // — before the assignment below lands. Buffer those loopback messages
+    // (and any sends the UI makes while handling them, e.g. asking for a
+    // saved color back) until the core exists, then replay them in order;
+    // dropping them silently swallowed the host's color restore.
+    const buffered = [];
     this.core = await startHost({
       name,
       clientId,
       adopt,
       sendTo: (peerId, obj) => this.relaySend({ to: peerId, msg: obj }),
       onMessage: (obj) => {
+        if (!this.core) {
+          buffered.push(obj);
+          return;
+        }
         this.lastSeen = Date.now();
         // The loopback must not deliver live references: the session mutates
         // its stroke arrays after emitting, and an aliased mirror would see
@@ -292,6 +302,8 @@ export class Net {
       },
       pingPeer: (peerId) => this.relayPing_(peerId),
     });
+    this.lastSeen = Date.now();
+    for (const obj of buffered) this.onMessage(structuredClone(obj));
     this.timers.push(setInterval(() => this.core?.tick().catch(() => {}), PING_INTERVAL_MS));
     this.status_('connected');
   }
