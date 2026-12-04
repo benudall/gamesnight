@@ -129,8 +129,18 @@ button:hover { filter: brightness(1.08); }
   font-size: 15px; font-weight: 700; line-height: 1; pointer-events: none;
 }
 /* Rainbow swatch opening the custom color picker — same as the drawing
-   interface's custom swatch; switches to the picked color once selected. */
-.swatch.custom { background: conic-gradient(#e63946, #ffd166, #06d6a0, #118ab2, #9b5de5, #f15bb5, #e63946); }
+   interface's custom swatch. The rainbow always stays visible; once a color
+   is picked a circle in the center shows it (radius = tile size), leaving
+   the rainbow peeking out at the corners. */
+.swatch.custom, .fd-color-custom {
+  background: conic-gradient(#e63946, #ffd166, #06d6a0, #118ab2, #9b5de5, #f15bb5, #e63946);
+}
+.swatch.custom::after, .fd-color-custom::after {
+  content: ''; position: absolute; inset: 6%; border-radius: 50%;
+  background: var(--picked-color, transparent);
+}
+/* Thin black border separates the picked circle from the rainbow. */
+.swatch.custom.picked::after, .fd-color-custom.picked::after { border: 1px solid #000; }
 /* Hidden picker input: parked inside the settings popover (its position:
    fixed parent is the anchor) so the native dialog opens by the swatches. */
 #settings-color-input { position: absolute; left: 16px; bottom: 64px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -736,9 +746,7 @@ button:hover { filter: brightness(1.08); }
   border: 2px solid rgba(255, 255, 255, 0.18); cursor: pointer;
 }
 .fd-color:hover { transform: scale(1.05); filter: brightness(1.15); }
-.fd-color-custom {
-  background: conic-gradient(#e63946, #ffd166, #06d6a0, #118ab2, #9b5de5, #f15bb5, #e63946);
-}
+.fd-color-custom { position: relative; }
 .fd-color-picker {
   width: 0; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none;
 }

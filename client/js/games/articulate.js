@@ -232,7 +232,8 @@ export class ArticulateUi {
     this.customPicker.setAttribute('aria-label', 'Pick a custom color');
     this.customPicker.addEventListener('input', () => {
       this.customColor = this.customPicker.value.toLowerCase();
-      custom.style.background = this.customColor;
+      custom.classList.add('picked');
+      custom.style.setProperty('--picked-color', this.customColor);
       this.setTool({ color: this.customColor });
     });
     this.customBtn = custom;

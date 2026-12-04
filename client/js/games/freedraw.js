@@ -130,7 +130,8 @@ export class FreeDrawUi {
     row1.appendChild(colors);
 
     // Custom color: a rainbow swatch that opens the native color picker and
-    // then behaves like any other swatch.
+    // then behaves like any other swatch; the picked color shows in a center
+    // circle while the rainbow stays visible underneath.
     this.customColor = null;
     const custom = el('button', 'fd-color fd-color-custom');
     custom.type = 'button';
@@ -148,7 +149,8 @@ export class FreeDrawUi {
     this.customPicker.setAttribute('aria-label', 'Pick a custom color');
     this.customPicker.addEventListener('input', () => {
       this.customColor = this.customPicker.value.toLowerCase();
-      custom.style.background = this.customColor;
+      custom.classList.add('picked');
+      custom.style.setProperty('--picked-color', this.customColor);
       this.setTool({ color: this.customColor });
     });
     this.customBtn = custom;

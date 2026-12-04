@@ -280,9 +280,12 @@ function renderColorSwatches() {
   custom.className = 'swatch custom' + (customActive ? ' selected' : '');
   custom.title = customActive ? 'Custom color' : 'Pick a custom color';
   custom.setAttribute('aria-label', 'Custom player color');
-  // Same behavior as the drawing interface: rainbow until a color is picked,
-  // then the swatch itself shows that color.
-  custom.style.background = customActive ? me.color.toLowerCase() : '';
+  // Same behavior as the drawing interface: the swatch always shows the
+  // rainbow; once a color is picked a center circle shows that color.
+  if (customActive) {
+    custom.classList.add('picked');
+    custom.style.setProperty('--picked-color', me.color.toLowerCase());
+  }
   custom.addEventListener('click', () => {
     colorInput.value = customActive ? me.color.toLowerCase() : '#e91e63';
     colorInput.click();
