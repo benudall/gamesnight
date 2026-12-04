@@ -120,7 +120,6 @@ button:hover { filter: brightness(1.08); }
   border: 2px solid transparent; cursor: pointer;
 }
 .swatch:hover { filter: brightness(1.15); }
-.swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
 .swatch:disabled { opacity: 0.35; cursor: default; filter: grayscale(0.6); }
 /* Crossed-out marker on colors taken by other players. */
 .swatch .x {
@@ -739,18 +738,59 @@ button:hover { filter: brightness(1.08); }
   padding: 10px 14px;
 }
 .fd-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.fd-row-actions .fd-clearvote { margin-left: auto; }
+/* Actions row: a 15-cell grid matching the swatch row above (52px cells,
+   6px gaps) so both rows' columns line up. Slider + size label span the
+   3rd–5th cells, the mode group the 6th–10th, Undo the 11th–13th, and the
+   Clear vote the 14th–15th. */
+.fd-row-actions {
+  display: grid;
+  grid-template-columns: repeat(15, 52px);
+  gap: 6px; align-items: center;
+}
+.fd-row-actions .fd-drop { grid-column: 1; }
+.fd-row-actions .fd-preview { grid-column: 2; }
+.fd-row-actions .fd-size-slider { grid-column: 3 / span 2; width: 100%; }
+.fd-row-actions .fd-size-val { grid-column: 5; text-align: center; }
+.fd-row-actions .fd-modes { grid-column: 6 / span 5; }
+.fd-row-actions .fd-undo { grid-column: 11 / span 3; width: 100%; }
+.fd-row-actions .fd-clearvote { grid-column: 14 / span 2; }
 .fd-colors { display: flex; gap: 6px; flex-wrap: wrap; }
 .fd-color {
   width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 10px;
   border: 2px solid rgba(255, 255, 255, 0.18); cursor: pointer;
+  position: relative;
 }
-.fd-color:hover { transform: scale(1.05); filter: brightness(1.15); }
+/* Selected-color highlight: a spinning black-and-white conic ring around
+   the swatch (drawing palette and the settings player colors). --fd-spin
+   must be a registered <angle> custom property or the rotation won't
+   animate (unregistered custom properties interpolate as strings, so the
+   gradient would just jump). The ring is a masked pseudo element — a conic
+   gradient with a swatch-shaped hole — so it works no matter what
+   background the swatch itself carries (colors are set inline from JS,
+   which would otherwise clobber a layered background). */
+@property --fd-spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes fd-spin { to { --fd-spin: 360deg; } }
+.swatch.selected::before,
+.fd-color.selected::before {
+  content: '';
+  position: absolute; inset: -6px; padding: 3px; border-radius: 12px;
+  background: conic-gradient(from var(--fd-spin), #000 0 12.5%, #fff 0 25%, #000 0 37.5%, #fff 0 50%, #000 0 62.5%, #fff 0 75%, #000 0 87.5%, #fff 0 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: fd-spin 8s linear infinite;
+  pointer-events: none;
+}
 .fd-color-custom { position: relative; }
+.fd-color:hover { transform: scale(1.05); filter: brightness(1.15); }
 .fd-color-picker {
   width: 0; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none;
 }
-.fd-color.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
 .fd-size-slider {
   width: 110px; margin: 0; padding: 0;
   background: transparent; border: 0; cursor: pointer;
@@ -769,10 +809,14 @@ button:hover { filter: brightness(1.08); }
 .fd-preview-dot { border-radius: 999px; flex: none; }
 .fd-preview-dot.outlined { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .fd-modes { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Tool buttons share the palette swatches' 52px footprint so both toolbar
+   rows read as one grid; Undo/Clear shrink their label to fit. */
 .fd-tool {
-  width: auto; margin: 0; padding: 7px 12px; font-size: 12.5px; font-weight: 600;
+  width: 52px; height: 52px; margin: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap;
   background: transparent; color: var(--text);
-  border: 1px solid #2a3040; border-radius: 8px; cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.18); border-radius: 10px; cursor: pointer;
 }
 .fd-tool:hover { border-color: var(--accent); }
 .fd-tool.selected {
@@ -780,11 +824,27 @@ button:hover { filter: brightness(1.08); }
   box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.15);
 }
 .fd-tool.fd-clear:hover:not(.selected) { border-color: var(--danger); color: var(--danger); }
-.fd-clearvote { display: flex; align-items: center; gap: 8px; }
+/* Tool buttons: emoji/text glyphs scale up to fill the 52px square; PNG
+   icons (eyedropper, fill bucket) render through a currentColor mask so
+   they take the button's text color (accent while selected). */
+.fd-tool.fd-glyph { font-size: 26px; }
+.fd-tool.fd-drop, .fd-tool.fd-fill { line-height: 0; }
+.fd-drop-icon, .fd-fill-icon {
+  display: inline-block; width: 28px; height: 28px; background: currentColor;
+  mask-position: center; mask-size: contain; mask-repeat: no-repeat;
+  -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat;
+}
+.fd-drop-icon { mask-image: url('img/eyedropper.png'); -webkit-mask-image: url('img/eyedropper.png'); }
+.fd-fill-icon { mask-image: url('img/paint-bucket.png'); -webkit-mask-image: url('img/paint-bucket.png'); }
+.fd-clearvote { display: flex; align-items: center; gap: 6px; }
+.fd-clear-status {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; width: 52px; min-width: 0;
+}
 .fd-clearvote .game-card-pips { min-height: 0; }
 .fd-clear-count {
   font-size: 11.5px; color: var(--muted); flex: none;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+  font-variant-numeric: tabular-nums; white-space: pre-line; text-align: center; line-height: 1.15;
 }
 .fd-canvaswrap { position: relative; }
 .fd-canvas {
