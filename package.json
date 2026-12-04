@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Peer-to-peer party games: the room lives in the host's browser tab",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test",
     "dev": "node serve.mjs",
     "start": "node serve.mjs"
   }
