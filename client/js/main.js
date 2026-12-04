@@ -1,5 +1,5 @@
 import { formatCodeInput, normalizeCode, isValidCode } from './invite.js';
-import { PALETTE } from './palette.js';
+import { PLAYER_PALETTE, isLegalPlayerColor } from './palette.js';
 import { Net } from './net.js';
 import { HostShadow } from './shadow.js';
 import { CursorLayer, attachCursorSender } from './cursors.js';
@@ -207,6 +207,25 @@ const settingsPop = $('settings-pop');
 const settingsName = $('settings-name');
 const settingsColors = $('settings-colors');
 
+// Hidden native color picker backing the custom color swatch.
+const colorInput = document.createElement('input');
+colorInput.type = 'color';
+colorInput.id = 'settings-color-input';
+colorInput.tabIndex = -1;
+colorInput.setAttribute('aria-hidden', 'true');
+colorInput.addEventListener('change', () => {
+  const color = colorInput.value.toLowerCase();
+  if (!isLegalPlayerColor(color)) {
+    toast('That color is too dark or too light.');
+    return;
+  }
+  const me = players.get(selfId);
+  if (me && me.color !== color) net.send({ t: 'color', color });
+});
+// Lives inside the popover (position: fixed) so the native picker dialog
+// opens next to the swatch grid instead of wherever <body> flow puts it.
+settingsPop.appendChild(colorInput);
+
 function settingsOpen() {
   return !settingsPop.classList.contains('hidden');
 }
@@ -230,19 +249,45 @@ function renderColorSwatches() {
     if (p.id !== selfId) taken.add(p.color);
   }
   settingsColors.textContent = '';
-  for (const color of PALETTE) {
+  for (const color of PLAYER_PALETTE) {
     const swatch = document.createElement('button');
+    const isTaken = taken.has(color);
     swatch.type = 'button';
     swatch.className = 'swatch' + (me && me.color === color ? ' selected' : '');
     swatch.style.background = color;
-    swatch.disabled = taken.has(color);
-    swatch.title = taken.has(color) ? 'Taken' : 'Use this color';
+    swatch.disabled = isTaken;
+    swatch.title = isTaken ? 'Taken' : 'Use this color';
     swatch.setAttribute('aria-label', 'Player color ' + color);
-    swatch.addEventListener('click', () => {
-      if (me && me.color !== color) net.send({ t: 'color', color });
-    });
+    if (isTaken) {
+      // Clear crossed-out marker so taken colors read at a glance.
+      const x = document.createElement('span');
+      x.className = 'x';
+      x.textContent = '✕';
+      x.setAttribute('aria-hidden', 'true');
+      swatch.appendChild(x);
+    } else {
+      swatch.addEventListener('click', () => {
+        if (me && me.color !== color) net.send({ t: 'color', color });
+      });
+    }
     settingsColors.appendChild(swatch);
   }
+  // Custom color swatch: opens the native picker; the picked hex is validated
+  // client-side (toast) and again by the host.
+  const customActive = !!me && !PLAYER_PALETTE.includes(me.color) && isLegalPlayerColor(me.color);
+  const custom = document.createElement('button');
+  custom.type = 'button';
+  custom.className = 'swatch custom' + (customActive ? ' selected' : '');
+  custom.title = customActive ? 'Custom color' : 'Pick a custom color';
+  custom.setAttribute('aria-label', 'Custom player color');
+  // Same behavior as the drawing interface: rainbow until a color is picked,
+  // then the swatch itself shows that color.
+  custom.style.background = customActive ? me.color.toLowerCase() : '';
+  custom.addEventListener('click', () => {
+    colorInput.value = customActive ? me.color.toLowerCase() : '#e91e63';
+    colorInput.click();
+  });
+  settingsColors.appendChild(custom);
 }
 
 settingsBtn.addEventListener('click', () => {
@@ -251,7 +296,12 @@ settingsBtn.addEventListener('click', () => {
 
 document.addEventListener('click', (e) => {
   if (!settingsOpen()) return;
-  if (settingsPop.contains(e.target) || settingsBtn.contains(e.target)) return;
+  // composedPath, not contains(): the host's own color change re-renders the
+  // swatches synchronously (loopback), detaching the clicked swatch before
+  // this listener runs — contains() on the detached node then wrongly closes
+  // the popover. The dispatch-time path still names the popover.
+  const path = e.composedPath();
+  if (path.includes(settingsPop) || path.includes(settingsBtn)) return;
   setSettingsOpen(false);
 });
 
@@ -556,7 +606,7 @@ function onMessage(msg) {
       // whenever the reclaim fails (color taken, request dropped).
       const rememberedColor = loadProfile()?.color;
       if (me) {
-        if (rememberedColor && PALETTE.includes(rememberedColor) && rememberedColor !== me.color) {
+        if (rememberedColor && isLegalPlayerColor(rememberedColor) && rememberedColor !== me.color) {
           net.send({ t: 'color', color: rememberedColor });
         } else {
           saveProfile({ color: me.color });

@@ -116,12 +116,24 @@ button:hover { filter: brightness(1.08); }
 #settings-name-save { width: auto; margin: 0; padding: 8px 14px; font-size: 13px; }
 #settings-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .swatch {
-  width: 100%; aspect-ratio: 1; margin: 0; padding: 0; border-radius: 8px;
+  position: relative; width: 100%; aspect-ratio: 1; margin: 0; padding: 0; border-radius: 8px;
   border: 2px solid transparent; cursor: pointer;
 }
 .swatch:hover { filter: brightness(1.15); }
 .swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
-.swatch:disabled { opacity: 0.22; cursor: default; filter: grayscale(0.6); }
+.swatch:disabled { opacity: 0.35; cursor: default; filter: grayscale(0.6); }
+/* Crossed-out marker on colors taken by other players. */
+.swatch .x {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.7);
+  font-size: 15px; font-weight: 700; line-height: 1; pointer-events: none;
+}
+/* Rainbow swatch opening the custom color picker — same as the drawing
+   interface's custom swatch; switches to the picked color once selected. */
+.swatch.custom { background: conic-gradient(#e63946, #ffd166, #06d6a0, #118ab2, #9b5de5, #f15bb5, #e63946); }
+/* Hidden picker input: parked inside the settings popover (its position:
+   fixed parent is the anchor) so the native dialog opens by the swatches. */
+#settings-color-input { position: absolute; left: 16px; bottom: 64px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .muted { color: var(--muted); font-weight: 400; }
 #leave-btn {
   width: 100%; margin: 16px 0 0; padding: 9px; font-size: 13.5px;

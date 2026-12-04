@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PALETTE } from '../client/js/host/room.js';
+import { PLAYER_PALETTE } from '../client/js/host/room.js';
 import { makeRoom, connect, join, waitFor, send, shutdown } from './helpers.js';
 
 test('pasted chat image relays, lands in history, invalid ones refused', async () => {
@@ -227,7 +227,7 @@ test('rename and color change broadcast updates; taken color rejected', async ()
 
     // color: valid unused color applies (free = not held by Ann or Bob)
     const usedColors = new Set([...wA.players.map((p) => p.color), ...b.messages.find((m) => m.t === 'welcome').players.map((p) => p.color)]);
-    const free = PALETTE.find((c) => !usedColors.has(c));
+    const free = PLAYER_PALETTE.find((c) => !usedColors.has(c));
     send(a, { t: 'color', color: free });
     const updC = await waitFor(a.messages, (m) => m.t === 'update' && m.player.color === free);
     assert.equal(updC.player.id, wA.you);
@@ -239,6 +239,18 @@ test('rename and color change broadcast updates; taken color rejected', async ()
     const warn = await waitFor(b.messages, (m) => m.t === 'warn');
     assert.match(warn.message, /taken/i);
     assert.equal(b.messages.filter((m) => m.t === 'update').length, bUpdatesBefore);
+
+    // color: custom #rrggbb hex applies (visibility-checked by the host)
+    send(a, { t: 'color', color: '#20B2AA' });
+    await waitFor(a.messages, (m) => m.t === 'update' && m.player.color === '#20b2aa');
+
+    // color: illegal custom colors refused (near-black, near-white, garbage)
+    const aUpdatesBefore = a.messages.filter((m) => m.t === 'update').length;
+    for (const bad of ['#000000', '#ffffff', '#0a0a0a', '#fafafa', '#20b2', 'red']) {
+      send(a, { t: 'color', color: bad });
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(a.messages.filter((m) => m.t === 'update').length, aUpdatesBefore, 'no update for illegal colors');
   } finally {
     await shutdown(s);
   }

@@ -4,9 +4,9 @@
 // of a WebSocket (remote peers → Trystero data channel, the host itself →
 // loopback into the local message handler).
 
-import { PALETTE } from '../palette.js';
+import { PALETTE, PLAYER_PALETTE, isLegalPlayerColor } from '../palette.js';
 
-export { PALETTE }; // re-exported: host.js and tests import it from here
+export { PALETTE, PLAYER_PALETTE, isLegalPlayerColor }; // re-exported: host.js and tests import them from here
 
 export class Room {
   constructor({ maxPlayers = 12, chatHistoryLimit = 50, imageBudget = 2_000_000 } = {}) {
@@ -48,16 +48,16 @@ export class Room {
       const used = new Set([...this.players.values()].map((p) => p.color));
       // Keep the old color unless someone took it in the meantime.
       const color = used.has(prior.color)
-        ? (PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length])
+        ? (PLAYER_PALETTE.find((c) => !used.has(c)) ?? PLAYER_PALETTE[this.colorCursor++ % PLAYER_PALETTE.length])
         : prior.color;
       const player = { id: prior.id, name, color, wins: prior.wins ?? 0, send, clientId, peerId: null };
       this.players.set(player.id, player);
       return player;
     }
     const id = 'p' + this.nextId++;
-    // First unused palette color; fall back to round-robin if all 14 are taken.
+    // First unused palette color; fall back to round-robin if all 11 are taken.
     const used = new Set([...this.players.values()].map((p) => p.color));
-    const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length];
+    const color = PLAYER_PALETTE.find((c) => !used.has(c)) ?? PLAYER_PALETTE[this.colorCursor++ % PLAYER_PALETTE.length];
     const player = { id, name, color, wins: 0, send, clientId, peerId: null };
     this.players.set(id, player);
     return player;

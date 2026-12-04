@@ -12,7 +12,7 @@
 // peer in the room could bypass it. Same trust level as sharing the room
 // code — play with people you invited.
 
-import { Room, PALETTE } from './room.js';
+import { Room, isLegalPlayerColor } from './room.js';
 import { GameManager } from './manager.js';
 import {
   sanitizeName,
@@ -280,8 +280,9 @@ class HostCore {
       }
       case 'color': {
         if (!player.profileWindow.tryTake(Date.now())) return;
-        const color = msg.color;
-        if (typeof color !== 'string' || !PALETTE.includes(color)) return;
+        const color = typeof msg.color === 'string' ? msg.color.toLowerCase() : '';
+        // Fixed palette colors plus custom #rrggbb hex (visibility-checked).
+        if (!isLegalPlayerColor(color)) return;
         const taken = [...this.room.players.values()].some((p) => p !== player && p.color === color);
         if (taken) {
           player.send({ t: 'warn', message: 'That color is already taken.' });
