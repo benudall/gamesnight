@@ -238,6 +238,11 @@ export class GameManager {
   endGame() {
     if (this.phase !== 'game') return;
     this.saveSettings();
+    // Sessions expose their winners as `winners` or `result.winners` (array of
+    // player ids) — see the games in host/games/. Count each id as a win and
+    // broadcast the updated players so rosters pick up the new totals.
+    const winners = this.session?.winners ?? this.session?.result?.winners ?? [];
+    const updated = this.room.addWins(winners);
     this.session = null;
     this.phase = 'ended';
     this.endVotes.clear();
@@ -245,6 +250,7 @@ export class GameManager {
     this.leftEndVotes.clear();
     this.room.broadcast({ t: 'gameOver', aborted: false });
     this.broadcastEnded();
+    for (const p of updated) this.room.broadcast({ t: 'update', player: this.room.publicPlayer(p) });
   }
 
   endedMsg() {

@@ -70,7 +70,12 @@
       <aside id="sidebar">
         <section class="panel" id="players-panel">
           <h2>Players <span id="player-count" class="count"></span></h2>
-          <ul id="players-list"></ul>
+          <table id="players-table">
+            <thead>
+              <tr><th class="col-player" scope="col">Player</th><th class="col-wins" scope="col">Wins</th><th class="col-ping" scope="col">Ping</th></tr>
+            </thead>
+            <tbody id="players-list"></tbody>
+          </table>
         </section>
         <section class="panel" id="chat-panel">
           <h2>Chat</h2>

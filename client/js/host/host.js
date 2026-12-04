@@ -83,6 +83,7 @@ class HostCore {
         id: p.id,
         name: p.name,
         color: p.color,
+        wins: p.wins ?? 0,
         send: isSelf ? (obj) => this.onMessage(obj) : (obj) => this.sendTo(p.peerId, obj),
         clientId: null,
         peerId: isSelf ? null : p.peerId,

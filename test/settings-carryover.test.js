@@ -6,9 +6,22 @@ import { GameManager } from '../client/js/host/manager.js';
 function makeRoom(ids) {
   const players = new Map();
   for (const id of ids) {
-    players.set(id, { id, name: id.toUpperCase(), color: '#fff', send: () => {} });
+    players.set(id, { id, name: id.toUpperCase(), color: '#fff', wins: 0, send: () => {} });
   }
-  return { players, count: players.size, broadcast: () => {} };
+  return {
+    players,
+    count: players.size,
+    broadcast: () => {},
+    addWins(winIds) {
+      const updated = [];
+      for (const id of new Set(winIds ?? [])) {
+        const p = players.get(id);
+        if (p) { p.wins += 1; updated.push(p); }
+      }
+      return updated;
+    },
+    publicPlayer: (p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins }),
+  };
 }
 
 test('settings carryover: play again keeps the previous round settings', () => {

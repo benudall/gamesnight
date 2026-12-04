@@ -16,12 +16,13 @@ export class Room {
     // Oldest images are stripped (captions kept) once exceeded, so long
     // sessions with pasted pictures can't grow host memory unbounded.
     this.imageBudget = imageBudget;
-    this.players = new Map(); // id -> { id, name, color, send, clientId, peerId }
+    this.players = new Map(); // id -> { id, name, color, wins, send, clientId, peerId }
     // Identities of departed clients, keyed by their client-generated id: a
-    // returning client is reattached to the SAME player (id + color) so votes
-    // and future scores stay attributed to one person. Cleared per entry on
-    // rejoin; capped so long sessions don't grow unbounded.
-    this.departed = new Map(); // clientId -> { id, color }
+    // returning client is reattached to the SAME player (id + color + wins) so
+    // votes and scores stay attributed to one person — wins included, so a
+    // leave+rejoin keeps the player's tally. Cleared per entry on rejoin;
+    // capped so long sessions don't grow unbounded.
+    this.departed = new Map(); // clientId -> { id, name, color, wins }
     this.chat = [];           // last N chat entries: { id, name, text, ts }
     this.nextId = 1;
     this.colorCursor = 0;
@@ -37,9 +38,10 @@ export class Room {
 
   add(name, send, clientId = null) {
     // A returning client keeps its previous identity (same player id) — the
-    // new hello only refreshes the name. Skip the reattach when a LIVE player
-    // already claims this clientId (e.g. the same browser opened twice): the
-    // newcomer is then just another player.
+    // new hello only refreshes the name. The departed entry carries the win
+    // count so a leave+rejoin picks up the player's tally. Skip the reattach
+    // when a LIVE player already claims this clientId (e.g. the same browser
+    // opened twice): the newcomer is then just another player.
     const prior = clientId && !this.claimsClientId(clientId) ? this.departed.get(clientId) : null;
     if (prior) {
       this.departed.delete(clientId);
@@ -48,7 +50,7 @@ export class Room {
       const color = used.has(prior.color)
         ? (PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length])
         : prior.color;
-      const player = { id: prior.id, name, color, send, clientId, peerId: null };
+      const player = { id: prior.id, name, color, wins: prior.wins ?? 0, send, clientId, peerId: null };
       this.players.set(player.id, player);
       return player;
     }
@@ -56,7 +58,7 @@ export class Room {
     // First unused palette color; fall back to round-robin if all 14 are taken.
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length];
-    const player = { id, name, color, send, clientId, peerId: null };
+    const player = { id, name, color, wins: 0, send, clientId, peerId: null };
     this.players.set(id, player);
     return player;
   }
@@ -72,7 +74,9 @@ export class Room {
     const p = this.players.get(id);
     const had = this.players.delete(id);
     if (had && p?.clientId) {
-      this.departed.set(p.clientId, { id: p.id, color: p.color });
+      // Remember the identity AND the win count so a rejoin (same clientId or
+      // just the same name) picks up where the player left off.
+      this.departed.set(p.clientId, { id: p.id, name: p.name, color: p.color, wins: p.wins ?? 0 });
       if (this.departed.size > 50) {
         this.departed.delete(this.departed.keys().next().value);
       }
@@ -83,7 +87,20 @@ export class Room {
   publicPlayer(p) {
     // peerId rides along so joiners can map player ids to transport peers
     // (needed for host hand-off election + the successor's send targets).
-    return { id: p.id, name: p.name, color: p.color, peerId: p.peerId ?? null };
+    return { id: p.id, name: p.name, color: p.color, wins: p.wins ?? 0, peerId: p.peerId ?? null };
+  }
+
+  // Bump the win counter for each listed player (duplicates ignored). Returns
+  // the updated player objects so callers can broadcast their new public shape.
+  addWins(ids) {
+    const updated = [];
+    for (const id of new Set(ids ?? [])) {
+      const p = this.players.get(id);
+      if (!p) continue;
+      p.wins = (p.wins ?? 0) + 1;
+      updated.push(p);
+    }
+    return updated;
   }
 
   roster() {

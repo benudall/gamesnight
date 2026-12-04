@@ -65,6 +65,7 @@ export class HostShadow {
           if (p) {
             p.name = msg.player.name;
             p.color = msg.player.color;
+            p.wins = msg.player.wins ?? p.wins ?? 0;
           }
         }
         break;
@@ -121,6 +122,7 @@ export class HostShadow {
         id: p.id,
         name: p.name,
         color: p.color,
+        wins: p.wins ?? 0,
         peerId: p.peerId ?? null,
       })),
       chat: [...this.chat],

@@ -165,10 +165,20 @@ button:hover { filter: brightness(1.08); }
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 
-/* ---------- player list: turn / role badges ---------- */
-#players-list li.is-turn {
-  background: rgba(6, 214, 160, 0.1); border-radius: 8px; padding: 2px 6px; margin: 0 -6px;
+/* ---------- player list: borderless table (Player / Wins / Ping) ---------- */
+#players-table { width: 100%; border-collapse: collapse; }
+#players-table th {
+  border: none; text-align: left; padding: 0 0 6px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #5b6474;
 }
+#players-table td { border: none; padding: 3px 0; vertical-align: middle; }
+#players-table .col-wins, #players-table .col-ping { text-align: right; white-space: nowrap; }
+#players-table tr.is-turn td { background: rgba(6, 214, 160, 0.1); }
+#players-table tr.is-turn td:first-child { border-radius: 8px 0 0 8px; }
+#players-table tr.is-turn td:last-child { border-radius: 0 8px 8px 0; }
+.player-id { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+.player-dot { width: 1em; height: 1em; border-radius: 50%; flex: none; }
 .badge {
   flex: none; font-size: 9.5px; font-weight: 800; text-transform: uppercase;
   letter-spacing: 0.05em; padding: 2px 7px; border-radius: 999px;
@@ -197,8 +207,7 @@ button:hover { filter: brightness(1.08); }
   color: var(--muted); display: flex; gap: 6px; align-items: baseline;
 }
 .count { color: #5b6474; font-size: 11px; }
-#players-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-#players-list li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+#players-list { margin: 0; padding: 0; }
 .player-dot { width: 1em; height: 1em; border-radius: 50%; flex: none; }
 /* Host marker: circle outline (same 10px box as the dots) with the star
    filling its interior, both drawn in the player's color via currentColor. */
@@ -216,6 +225,11 @@ button:hover { filter: brightness(1.08); }
   clip-path: polygon(50% 0%, 61.2% 34.5%, 97.5% 34.5%, 68.2% 55.9%, 79.4% 90.5%, 50% 69.1%, 20.6% 90.5%, 31.8% 55.9%, 2.5% 34.5%, 38.8% 34.5%);
 }
 .player-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-wins {
+  font-size: 12px; color: #8b93a5;
+  font-variant-numeric: tabular-nums;
+}
+.player-wins .crown { font-size: 12px; margin-right: 3px; }
 .player-ping {
   flex: none; font-size: 11px; color: #5b6474;
   font-variant-numeric: tabular-nums;
@@ -891,7 +905,7 @@ button:hover { filter: brightness(1.08); }
 @media (max-width: 760px) {
   #layout { grid-template-columns: 1fr; grid-template-rows: 1fr 250px; }
   #sidebar { flex-direction: row; border-left: 0; border-top: 1px solid var(--line); }
-  #players-panel { width: 132px; flex: none; overflow-y: auto; }
+  #players-panel { width: 172px; flex: none; overflow-y: auto; }
   #chat-panel { flex: 1; min-width: 0; }
   .letter-grid { grid-template-columns: repeat(7, 40px); }
   .key { width: 40px; padding: 9px 0; }

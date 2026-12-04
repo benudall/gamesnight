@@ -714,9 +714,17 @@ function onStatus(state, delay, message) {
 
 function renderRoster() {
   playersList.textContent = '';
+  // Crown the top scorer(s); nobody is crowned while everyone sits at 0.
+  let topWins = 0;
+  for (const p of players.values()) topWins = Math.max(topWins, p.wins ?? 0);
   for (const p of players.values()) {
-    const li = document.createElement('li');
-    if (gameMeta.turn === p.id) li.classList.add('is-turn');
+    const tr = document.createElement('tr');
+    if (gameMeta.turn === p.id) tr.classList.add('is-turn');
+
+    const playerCell = document.createElement('td');
+    playerCell.className = 'col-player';
+    const playerId = document.createElement('div');
+    playerId.className = 'player-id';
     const dot = document.createElement('span');
     if (p.id === hostId) {
       // Host: star inside a circle outline, both in the player's color.
@@ -729,16 +737,31 @@ function renderRoster() {
     const name = document.createElement('span');
     name.className = 'player-name';
     name.textContent = p.name + (p.id === selfId ? ' (you)' : '');
-    li.append(dot, name);
-    if (gameMeta.master === p.id) li.append(badge('word', 'badge badge-master'));
-    if (gameMeta.turn === p.id) li.append(badge('turn', 'badge badge-turn'));
-    const ping = document.createElement('span');
-    ping.className = 'player-ping';
+    playerId.append(dot, name);
+    if (gameMeta.master === p.id) playerId.append(badge('word', 'badge badge-master'));
+    if (gameMeta.turn === p.id) playerId.append(badge('turn', 'badge badge-turn'));
+    playerCell.append(playerId);
+
+    const winsCell = document.createElement('td');
+    winsCell.className = 'col-wins player-wins';
+    winsCell.title = 'Wins';
+    if (topWins > 0 && (p.wins ?? 0) === topWins) {
+      const crown = document.createElement('span');
+      crown.className = 'crown';
+      crown.textContent = '👑';
+      crown.title = 'Most wins';
+      winsCell.append(crown);
+    }
+    winsCell.append(String(p.wins ?? 0));
+
+    const pingCell = document.createElement('td');
+    pingCell.className = 'col-ping player-ping';
     const rtt = pings.get(p.id);
-    ping.textContent = Number.isFinite(rtt) ? `${rtt} ms` : '—';
-    ping.title = 'Ping';
-    li.append(ping);
-    playersList.appendChild(li);
+    pingCell.textContent = Number.isFinite(rtt) ? `${rtt} ms` : '—';
+    pingCell.title = 'Ping';
+
+    tr.append(playerCell, winsCell, pingCell);
+    playersList.appendChild(tr);
   }
   playerCount.textContent = players.size ? `(${players.size})` : '';
 }
