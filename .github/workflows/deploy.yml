@@ -1,8 +1,9 @@
-name: Deploy client to GitHub Pages
+name: Test and deploy client to GitHub Pages
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -10,12 +11,27 @@ permissions:
   pages: write
   id-token: write
 
+# PR runs get their own group (refs/pull/…); pushes to main share one group so
+# a newer deploy cancels an older one — PR runs never cancel a live deploy.
 concurrency:
-  group: pages
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No dependencies to install — the test suite is plain node --test.
+      - run: npm test
+
   deploy:
+    needs: test
+    # Pull requests run tests only; deploys stay exclusive to main pushes.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
