@@ -9,9 +9,13 @@ import { PALETTE } from '../palette.js';
 export { PALETTE }; // re-exported: host.js and tests import it from here
 
 export class Room {
-  constructor({ maxPlayers = 12, chatHistoryLimit = 50 } = {}) {
+  constructor({ maxPlayers = 12, chatHistoryLimit = 50, imageBudget = 2_000_000 } = {}) {
     this.maxPlayers = maxPlayers;
     this.chatHistoryLimit = chatHistoryLimit;
+    // Total chars of embedded base64 image payloads kept in chat history.
+    // Oldest images are stripped (captions kept) once exceeded, so long
+    // sessions with pasted pictures can't grow host memory unbounded.
+    this.imageBudget = imageBudget;
     this.players = new Map(); // id -> { id, name, color, send, clientId, peerId }
     // Identities of departed clients, keyed by their client-generated id: a
     // returning client is reattached to the SAME player (id + color) so votes
@@ -90,6 +94,15 @@ export class Room {
     this.chat.push(entry);
     if (this.chat.length > this.chatHistoryLimit) {
       this.chat.splice(0, this.chat.length - this.chatHistoryLimit);
+    }
+    let used = 0;
+    for (const e of this.chat) if (e.image) used += e.image.length;
+    for (const e of this.chat) {
+      if (used <= this.imageBudget) break;
+      if (e.image) {
+        used -= e.image.length;
+        delete e.image;
+      }
     }
   }
 

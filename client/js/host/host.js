@@ -17,6 +17,7 @@ import { GameManager } from './manager.js';
 import {
   sanitizeName,
   sanitizeChat,
+  sanitizeChatImage,
   sanitizeClientId,
   clampCoord,
   TokenBucket,
@@ -252,12 +253,18 @@ class HostCore {
       }
       case 'chat': {
         const text = sanitizeChat(msg.text);
-        if (!text) return;
+        const image = sanitizeChatImage(msg.image);
+        if (!text && !image) return;
         if (!player.chatWindow.tryTake(Date.now())) {
           player.send({ t: 'warn', message: 'Slow down a little.' });
           return;
         }
-        const entry = { id: player.id, name: player.name, text, ts: Date.now() };
+        if (image && !player.imageWindow.tryTake(Date.now())) {
+          player.send({ t: 'warn', message: 'Too many pictures — wait a bit.' });
+          return;
+        }
+        const entry = { id: player.id, name: player.name, text: text || '', ts: Date.now() };
+        if (image) entry.image = image;
         this.room.addChat(entry);
         this.room.broadcast({ t: 'chat', ...entry });
         return;
@@ -321,5 +328,6 @@ function attachLimits(player) {
   player.cursorBucket = new TokenBucket(40, 40, Date.now());
   player.chatWindow = new SlidingWindow(5, 10_000);
   player.profileWindow = new SlidingWindow(10, 10_000); // renames + color changes
+  player.imageWindow = new SlidingWindow(4, 60_000); // pasted chat images (heavy payloads)
   player.gameBucket = new TokenBucket(60, 60, Date.now()); // in-game actions (stroke batches stream at up to ~60/s while drawing)
 }

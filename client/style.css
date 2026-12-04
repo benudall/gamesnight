@@ -228,6 +228,13 @@ button:hover { filter: brightness(1.08); }
 .msg-name { font-size: 13px; font-weight: 700; }
 .msg-time { font-size: 11px; color: #5b6474; }
 .msg-text { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.msg-text a { color: #7db4ff; }
+.msg-text a.msg-img-link { display: inline-block; }
+.msg-img { display: block; max-width: 260px; max-height: 200px; border-radius: 8px; margin-top: 4px; }
+.chat-paste { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.chat-paste img { max-width: 64px; max-height: 64px; border-radius: 6px; border: 1px solid #3a4152; }
+.chat-paste-error { color: #ff8f8f; }
+.chat-paste-remove { width: auto; margin: 0; padding: 2px 9px; font-size: 13px; background: #2b3140; color: var(--text); border: 0; border-radius: 6px; cursor: pointer; }
 .msg.system { color: var(--muted); font-style: italic; font-size: 12.5px; }
 #chat-form { display: flex; gap: 8px; margin-top: 10px; }
 #chat-form input { flex: 1; margin: 0; padding: 9px 11px; font-size: 14px; }

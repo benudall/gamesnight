@@ -57,7 +57,7 @@ const chat = new ChatUi({
   inputEl: $('chat-input'),
   nameOf: (id) => players.get(id)?.name,
   colorOf: (id) => players.get(id)?.color,
-  onSend: (text) => net.send({ t: 'chat', text }),
+  onSend: (text, image) => net.send({ t: 'chat', text, image }),
 });
 
 const net = new Net({ onMessage, onStatus, onHosted, shadow });

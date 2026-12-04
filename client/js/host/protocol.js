@@ -18,6 +18,18 @@ export function sanitizeChat(raw) {
   return text.slice(0, 300);
 }
 
+// Chat images arrive as base64 data URLs pasted from the clipboard. Raster
+// types only — SVG is refused because it can carry scripts/external refs.
+const CHAT_IMAGE_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+
+// Validated data URL or null. maxChars bounds the wire payload (~140k chars
+// ≈ 105KB binary) so relay + history stay well under transport limits.
+export function sanitizeChatImage(raw, maxChars = 140_000) {
+  if (typeof raw !== 'string') return null;
+  if (raw.length > maxChars) return null;
+  return CHAT_IMAGE_RE.test(raw) ? raw : null;
+}
+
 // Coerce to a finite number clamped to 0..1, else null.
 export function clampCoord(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;

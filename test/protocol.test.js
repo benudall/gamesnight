@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeName, sanitizeChat, clampCoord, TokenBucket, SlidingWindow } from '../client/js/host/protocol.js';
+import { sanitizeName, sanitizeChat, sanitizeChatImage, clampCoord, TokenBucket, SlidingWindow } from '../client/js/host/protocol.js';
 import { makeRoom, connect, join, waitFor, lastOf, lastView, waitForView, waitForQuitVotes, choice, endVotesOf, rosterOf, colorOfId, send, shutdown } from './helpers.js';
 
 test('sanitizeName trims, collapses whitespace, caps length', () => {
@@ -19,6 +19,29 @@ test('sanitizeChat strips control chars, caps 300, drops empty', () => {
   assert.equal(sanitizeChat('x'.repeat(400)), 'x'.repeat(300));
   assert.equal(sanitizeChat('   '), null);
   assert.equal(sanitizeChat(7), null);
+});
+
+test('sanitizeChatImage accepts raster data URLs, refuses others and oversize', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQ';
+  const gif = 'data:image/gif;base64,R0lGODlh';
+  const webp = 'data:image/webp;base64,UklGRhIA';
+  assert.equal(sanitizeChatImage(png), png);
+  assert.equal(sanitizeChatImage(jpeg), jpeg);
+  assert.equal(sanitizeChatImage(gif), gif);
+  assert.equal(sanitizeChatImage(webp), webp);
+  // SVG carries scripts — refused. So are non-data URLs and junk.
+  assert.equal(sanitizeChatImage('data:image/svg+xml;base64,PHN2Zy8+'), null);
+  assert.equal(sanitizeChatImage('https://example.com/pic.png'), null);
+  assert.equal(sanitizeChatImage('data:text/html;base64,PHNjcmlwdD4='), null);
+  assert.equal(sanitizeChatImage('data:image/png;base64,not base64!!'), null);
+  assert.equal(sanitizeChatImage('data:image/png;base64,'), null);
+  assert.equal(sanitizeChatImage(42), null);
+  assert.equal(sanitizeChatImage(undefined), null);
+  // Char cap enforced.
+  const big = 'data:image/png;base64,' + 'A'.repeat(200_000);
+  assert.equal(sanitizeChatImage(big), null);
+  assert.equal(sanitizeChatImage(big, 300_000), big);
 });
 
 test('clampCoord clamps to 0..1 and rejects non-numbers', () => {

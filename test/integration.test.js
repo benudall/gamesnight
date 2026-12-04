@@ -3,6 +3,71 @@ import assert from 'node:assert/strict';
 import { PALETTE } from '../client/js/host/room.js';
 import { makeRoom, connect, join, waitFor, send, shutdown } from './helpers.js';
 
+test('pasted chat image relays, lands in history, invalid ones refused', async () => {
+  const s = await makeRoom();
+  try {
+    const a = await join(s, 'Ann');
+    const b = await join(s, 'Bob');
+    await waitFor(a.messages, (m) => m.t === 'join' && m.player.name === 'Bob');
+
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    send(b, { t: 'chat', text: 'look', image: png });
+    const img = await waitFor(a.messages, (m) => m.t === 'chat' && m.image);
+    assert.equal(img.image, png);
+    assert.equal(img.text, 'look');
+    assert.equal(img.name, 'Bob');
+
+    // image-only message (no caption)
+    send(b, { t: 'chat', image: png });
+    const img2 = await waitFor(a.messages, (m) => m.t === 'chat' && m.image && !m.text);
+    assert.equal(img2.image, png);
+
+    // text-only still works after image path landed
+    send(b, { t: 'chat', text: 'plain' });
+    await waitFor(a.messages, (m) => m.t === 'chat' && m.text === 'plain');
+
+    // history replay includes images
+    const c = await join(s, 'Cara');
+    const wC = await waitFor(c.messages, (m) => m.t === 'welcome');
+    assert.equal(wC.chat.filter((e) => e.image === png).length, 2);
+
+    // invalid payloads refused: SVG, junk base64, oversize, wrong type
+    const bad = [
+      'data:image/svg+xml;base64,PHN2Zy8+',
+      'data:image/png;base64,not base64!!',
+      'data:image/png;base64,' + 'A'.repeat(200_000),
+      'https://example.com/pic.png',
+      42,
+    ];
+    const before = a.messages.filter((m) => m.t === 'chat').length;
+    for (const image of bad) send(b, { t: 'chat', image });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(a.messages.filter((m) => m.t === 'chat').length, before, 'no relay for invalid images');
+
+    // empty message (no text, no image) also ignored
+    send(b, { t: 'chat', text: '   ' });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(a.messages.filter((m) => m.t === 'chat').length, before);
+  } finally {
+    shutdown(s);
+  }
+});
+
+test('room strips oldest images once history payload budget is exceeded', async () => {
+  const { Room } = await import('../client/js/host/room.js');
+  const room = new Room({ imageBudget: 100 });
+  const big = (n) => 'data:image/png;base64,' + 'A'.repeat(n);
+  room.addChat({ id: 'p1', name: 'A', text: 'one', image: big(60), ts: 1 });
+  room.addChat({ id: 'p1', name: 'A', text: 'two', image: big(60), ts: 2 });
+  // 120 > 100 budget -> first image stripped, caption kept
+  assert.equal(room.chat[0].image, undefined);
+  assert.equal(room.chat[0].text, 'one');
+  assert.equal(room.chat[1].image, big(60));
+  room.addChat({ id: 'p1', name: 'A', text: 'plain', ts: 3 });
+  assert.equal(room.chat[2].image, undefined);
+  assert.equal(room.chat[2].text, 'plain');
+});
+
 test('two players join, chat relays, late joiner gets history, leave broadcasts', async () => {
   const s = await makeRoom();
   try {
