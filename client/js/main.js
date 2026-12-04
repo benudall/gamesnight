@@ -1,4 +1,5 @@
 import { formatCodeInput, normalizeCode, isValidCode } from './invite.js';
+import { PALETTE } from './palette.js';
 import { Net } from './net.js';
 import { HostShadow } from './shadow.js';
 import { CursorLayer, attachCursorSender } from './cursors.js';
@@ -35,12 +36,6 @@ let endedState = null; // last `ended` message: { game, votes } — results-scre
 let quitVotesState = null; // last `quitVotes` message: { playerId: true } — in-game quit vote
 let gameMeta = { turn: null, master: null }; // drives roster badges
 let hostId = null; // current host's player id (drives the roster star)
-
-// Duplicated in client/js/host/room.js — keep in sync.
-const PALETTE = [
-  '#e63946', '#f77f00', '#ffd166', '#06d6a0', '#118ab2', '#3a86ff',
-  '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348',
-];
 
 // Every joiner mirrors the host's broadcasts; on host loss the elected
 // successor promotes this shadow to a real host core (same room, same code).

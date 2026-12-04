@@ -22,6 +22,7 @@
 // seeded before the undo keep the shape they were painted with — the one
 // place history matters.
 import { el, pipsRow } from './shared.js';
+import { PALETTE as COLORS } from '../palette.js';
 
 const REF_WIDTH = 1000;
 const CANVAS_BG = '#ffffff';
@@ -29,14 +30,8 @@ const MIN_DIST = 0.0025;    // skip micro-moves: fewer points, same look
 const SIZE_MIN = 2;         // brush width range at the reference canvas
 const SIZE_MAX = 48;
 const FILL_MATCH = 32;      // max RGB distance for a pixel to count as the
-                            // same color as the seed (tight: palette colors
-                            // are 100+ apart, AA rounding is a few units)
-// The room palette plus pure black; white sits at the end as the eraser
-// (it paints over with the paper color).
-const COLORS = [
-  '#000000', '#e63946', '#f77f00', '#ffd166', '#06d6a0', '#118ab2',
-  '#3a86ff', '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348', '#ffffff',
-];
+                            // same color as the seed — tight because palette
+                            // colors sit 100+ apart, AA rounding is a few units
 
 export class FreeDrawUi {
   constructor({ root, api }) {

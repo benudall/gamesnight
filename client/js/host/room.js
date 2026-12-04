@@ -4,10 +4,9 @@
 // of a WebSocket (remote peers → Trystero data channel, the host itself →
 // loopback into the local message handler).
 
-export const PALETTE = [
-  '#e63946', '#f77f00', '#ffd166', '#06d6a0', '#118ab2', '#3a86ff',
-  '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348',
-];
+import { PALETTE } from '../palette.js';
+
+export { PALETTE }; // re-exported: host.js and tests import it from here
 
 export class Room {
   constructor({ maxPlayers = 12, chatHistoryLimit = 50 } = {}) {
@@ -50,7 +49,7 @@ export class Room {
       return player;
     }
     const id = 'p' + this.nextId++;
-    // First unused palette color; fall back to round-robin if all 12 are taken.
+    // First unused palette color; fall back to round-robin if all 14 are taken.
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[this.colorCursor++ % PALETTE.length];
     const player = { id, name, color, send, clientId, peerId: null };

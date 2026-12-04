@@ -48,7 +48,7 @@ Unchanged from the server era — JSON messages in `t`, one action per message:
 - Client → host: `hello {name, clientId}`, `cursor {x,y}`, `chat {text}`, `rename`, `color`, `voteGame`, `voteEnd`, `voteQuit`, `gameAction`
 - Host → clients: `welcome {you, players, chat}`, `join`, `leave`, `update`, `cursors`, `chat`, `system`, `pings`, `lobby`, `gameStart`, `game {state}`, `gameEvent`, `quitVotes`, `gameOver`, `ended`, `warn`, `error`
 
-Server-side rules carried over verbatim: names sanitized (1–16 chars), chat ≤ 300 chars, rate limits (cursor 40/s, chat 5/10 s, renames 10/10 s, game actions 60/s), max 12 players, colors from a fixed 12-palette, private state (hole cards, secret words) only ever in per-player views.
+Server-side rules carried over verbatim: names sanitized (1–16 chars), chat ≤ 300 chars, rate limits (cursor 40/s, chat 5/10 s, renames 10/10 s, game actions 60/s), max 12 players, colors from a fixed 14-palette, private state (hole cards, secret words) only ever in per-player views.
 
 The `pings` broadcast now comes from `room.ping()` over the data channel (host measures RTT to each peer; its own is 0).
 

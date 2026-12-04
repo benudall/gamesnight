@@ -9,6 +9,7 @@
 // shapes replayed in draw order) — restricted to the artist while their turn
 // runs. Every turn bumps `turnId`, which wipes the canvas for everyone.
 import { el, selectControl, settingsScreen, standingsList, wordDisplay } from './shared.js';
+import { PALETTE as COLORS } from '../palette.js';
 
 const REF_WIDTH = 1000;
 const CANVAS_BG = '#ffffff';
@@ -17,12 +18,6 @@ const SIZE_MIN = 2;
 const SIZE_MAX = 48;
 const FILL_MATCH = 32;
 const FEED_MAX = 40;
-// Same palette as Free Draw: player colors + black first, white (the eraser
-// that paints paper-white) last.
-const COLORS = [
-  '#000000', '#e63946', '#f77f00', '#ffd166', '#06d6a0', '#118ab2',
-  '#3a86ff', '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348', '#ffffff',
-];
 
 export class ArticulateUi {
   constructor({ root, api }) {
