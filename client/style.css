@@ -753,9 +753,9 @@ button:hover { filter: brightness(1.08); }
 }
 .fd-hint { margin: 0; text-align: center; font-size: 12px; color: #5b6474; }
 
-/* ---------- guess the pic (canvas + toolbar reuse the free-draw styles) ---------- */
-.guessthepic { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
-.guessthepic.over { padding-top: 4vh; align-items: center; text-align: center; }
+/* ---------- Art-iculate (canvas + toolbar reuse the free-draw styles) ---------- */
+.articulate { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+.articulate.over { padding-top: 4vh; align-items: center; text-align: center; }
 .gp-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .gp-title { margin: 0; font-size: 22px; }
 .gp-title.win { color: var(--accent); }

@@ -1,4 +1,4 @@
-// Guess the pic: skribbl-style drawing & guessing. Players take turns being
+// Art-iculate: skribbl-style drawing & guessing. Players take turns being
 // the artist: they pick one of N offered words and draw it on a live canvas
 // while everyone else races to guess it. The faster the guess, the more
 // points — later correct guessers score less, and the artist earns the
@@ -19,8 +19,8 @@ import { drawWordList } from '../data.js';
 import { clampInt, GameTimer, ReadyGate, computeStandings } from './shared.js';
 
 export const meta = {
-  id: 'guessthepic',
-  name: 'Guess the pic',
+  id: 'articulate',
+  name: 'Art-iculate',
   desc: 'One player draws the secret word — everyone else races to guess it. Fast guesses score most.',
   category: 'drawing',
   minPlayers: 2,
@@ -89,10 +89,10 @@ export function guessDistance(a, b) {
 }
 
 export function create(ctx) {
-  return new GuessThePic(ctx);
+  return new Articulate(ctx);
 }
 
-class GuessThePic {
+class Articulate {
   constructor(ctx) {
     this.ctx = ctx;
     this.phase = 'settings'; // settings | choosing | drawing | turnEnd | over
@@ -182,7 +182,7 @@ class GuessThePic {
 
   startTurn() {
     if (this.order.length < 2) {
-      this.ctx.abort('Guess the pic cancelled — not enough players.');
+      this.ctx.abort('Art-iculate cancelled — not enough players.');
       return;
     }
     this.turnId += 1;
@@ -389,7 +389,7 @@ class GuessThePic {
       }
     }
     if (this.order.length < 2) {
-      this.ctx.abort('Guess the pic cancelled — not enough players left.');
+      this.ctx.abort('Art-iculate cancelled — not enough players left.');
       return;
     }
     if (wasDrawer) {

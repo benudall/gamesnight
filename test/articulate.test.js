@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { meta, create as createGuess, clampSettings, normalizeGuess, guessDistance } from '../client/js/host/games/guessthepic.js';
+import { meta, create as createGuess, clampSettings, normalizeGuess, guessDistance } from '../client/js/host/games/articulate.js';
 import { makeRoom, connect, join, waitFor, lastOf, lastView, waitForView, waitForQuitVotes, choice, endVotesOf, rosterOf, colorOfId, send, shutdown } from './helpers.js';
 import { loadAll } from '../client/js/host/data.js';
 
@@ -64,8 +64,8 @@ function firstDrawer(h, playerIds) {
 }
 
 test('meta: a 2-12 player drawing game', () => {
-  assert.equal(meta.id, 'guessthepic');
-  assert.equal(meta.name, 'Guess the pic');
+  assert.equal(meta.id, 'articulate');
+  assert.equal(meta.name, 'Art-iculate');
   assert.equal(meta.category, 'drawing');
   assert.equal(meta.minPlayers, 2);
   assert.equal(meta.maxPlayers, 12);
@@ -371,13 +371,13 @@ test('over the wire: lobby lists the game, then settings, ready, draw, guess, re
     const b = await join(s, 'Bob');
 
     const lobby = await waitFor(a.messages, (m) => m.t === 'lobby');
-    const metaRow = lobby.games.find((g) => g.id === 'guessthepic');
+    const metaRow = lobby.games.find((g) => g.id === 'articulate');
     assert.ok(metaRow, 'listed in the lobby');
     assert.equal(metaRow.category, 'drawing');
 
-    send(a, { t: 'voteGame', gameId: 'guessthepic' });
-    send(b, { t: 'voteGame', gameId: 'guessthepic' });
-    await waitFor(a.messages, (m) => m.t === 'gameStart' && m.game === 'guessthepic');
+    send(a, { t: 'voteGame', gameId: 'articulate' });
+    send(b, { t: 'voteGame', gameId: 'articulate' });
+    await waitFor(a.messages, (m) => m.t === 'gameStart' && m.game === 'articulate');
     await waitFor(b.messages, (m) => m.t === 'gameStart');
 
     const va = lastView(a.messages);

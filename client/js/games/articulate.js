@@ -1,4 +1,4 @@
-// Guess the pic client: skribbl-style drawing & guessing. One player draws a
+// Art-iculate client: skribbl-style drawing & guessing. One player draws a
 // secret word on a live canvas; everyone else types guesses. Guesses, "close!"
 // nudges, correct-guess banners and hint letters arrive as `gameEvent`
 // broadcasts; full views only arrive on actions that change visible state
@@ -24,7 +24,7 @@ const COLORS = [
   '#3a86ff', '#9b5de5', '#f15bb5', '#8d6e63', '#64748b', '#00bbf9', '#2b9348', '#ffffff',
 ];
 
-export class GuessThePicUi {
+export class ArticulateUi {
   constructor({ root, api }) {
     this.root = root;
     this.api = api;
@@ -136,7 +136,7 @@ export class GuessThePicUi {
           [0, 1, 2, 3, 4, 5].map((v) => ({ v, label: v === 0 ? 'None' : v === 1 ? '1 letter' : `${v} letters` })), s.hints, send('hints')) },
       ];
       this.root.appendChild(settingsScreen({
-        title: '🖼 Guess the pic — settings',
+        title: '🖼 Art-iculate — settings',
         subtitle: 'Take turns drawing a secret word while everyone guesses. Anyone can tweak; the game starts when everyone is ready.',
         rows,
         ready: {
@@ -162,7 +162,7 @@ export class GuessThePicUi {
       const result = state.result || { entries: [], winners: [] };
       const win = result.winners.includes(this.api.me);
       const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');
-      const box = el('div', 'guessthepic over');
+      const box = el('div', 'articulate over');
       box.appendChild(el('h2', 'gp-title ' + (names ? 'win' : 'lose'), names ? `🏆 ${names}` : 'Game over!'));
       box.appendChild(el('p', 'gp-sub', win ? 'You guessed your way to the top!' : 'All pictures drawn — most points wins.'));
       box.appendChild(standingsList({
@@ -184,9 +184,9 @@ export class GuessThePicUi {
     // The settings screen (or a stale view) may still be in the root when
     // the first live state arrives — clear it before appending the shell.
     this.root.textContent = '';
-    const box = el('div', 'guessthepic play');
+    const box = el('div', 'articulate play');
     const head = el('div', 'gp-head');
-    head.appendChild(el('h2', 'gp-title', '🖼 Guess the pic'));
+    head.appendChild(el('h2', 'gp-title', '🖼 Art-iculate'));
     this.roundNode = el('span', 'gp-round');
     head.appendChild(this.roundNode);
     this.statusNode = el('span', 'gp-status');

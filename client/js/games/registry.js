@@ -12,7 +12,7 @@ import { ImposterUi } from './imposter.js';
 import { ImposterQUi } from './imposterq.js';
 import { GridRushUi } from './gridrush.js';
 import { FreeDrawUi } from './freedraw.js';
-import { GuessThePicUi } from './guessthepic.js';
+import { ArticulateUi } from './articulate.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -27,5 +27,5 @@ export const GAME_UIS = {
   imposterq: ImposterQUi,
   gridrush: GridRushUi,
   freedraw: FreeDrawUi,
-  guessthepic: GuessThePicUi,
+  articulate: ArticulateUi,
 };
