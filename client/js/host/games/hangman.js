@@ -132,7 +132,7 @@ class Hangman {
 
   finish(win) {
     this.phase = 'over';
-    this.result = { win, word: this.word };
+    this.result = { win, word: this.word, winners: win ? [...this.order] : [this.masterId] };
     this.ctx.sendViews(); // final per-player views (word revealed to all)
     this.ctx.end();
   }

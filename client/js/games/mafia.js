@@ -3,6 +3,7 @@
 // their owners' views. Discussion happens in the room chat; the board shows
 // your role card, the day/night log, the night action panel and the vote.
 import { el, pipsRow, selectControl, settingsScreen, TableUi } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 export class MafiaUi extends TableUi {
   build(state) {
@@ -263,6 +264,7 @@ export class MafiaUi extends TableUi {
 
   buildOver(state) {
     const r = state.result || {};
+    celebrate(r.winners, this.api.me, 'mafia');
     const box = el('div', 'tbl over mafia');
     const title = el('h2', 'tbl-title ' + (r.winner === 'mafia' ? 'lose' : 'win'));
     title.textContent = r.winner === 'mafia' ? '🔪 The Mafia win!' : '🎉 The town wins!';

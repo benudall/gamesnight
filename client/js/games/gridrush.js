@@ -4,6 +4,7 @@
 // with the window. Remote players' shared cursors stay visible over the board
 // — pointing is part of the game.
 import { el } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 // Mirrors the server's tile lifetimes (ticks): used to fade tiles as they decay.
 const TILE_LIFE = { 1: 32, 3: 24 };
@@ -184,6 +185,7 @@ export class GridRushUi {
   buildOver(state) {
     const box = el('div', 'gridrush over');
     const result = state.result || { standings: [], winners: [] };
+    celebrate(result.winners, this.api.me, 'gridrush');
     const winnerNames = result.winners.map((id) => this.api.nameOf(id)).filter(Boolean);
     let title;
     let titleCls = '';

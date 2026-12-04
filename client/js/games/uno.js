@@ -5,6 +5,7 @@
 import {
   el, selectControl, settingsScreen, standingsList, TableUi,
 } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 const FACES = { S: '⦸', R: '⇄', D: '+2', F: '+4' };
 const COLOR_CLASS = { R: 'red', Y: 'yellow', G: 'green', B: 'blue' };
@@ -302,6 +303,7 @@ export class UnoUi extends TableUi {
   buildOver(state) {
     const box = el('div', 'tbl over');
     const lookups = this.lookups();
+    celebrate(state.winners, this.api.me, 'uno');
     const winnerNames = (state.winners || []).map((id) => lookups.nameOf(id)).filter(Boolean);
     let title;
     if (!state.winners?.length) title = '💀 Nobody shed a single card';

@@ -5,6 +5,7 @@
 // only tracks whose turn it is and who is on the spot — the table talks over
 // their own voice chat. Anyone can call the vote at any time.
 import { el, pipsRow, selectControl, settingsScreen, TableUi } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 // Free-text filter for questions & answers (sentences, punctuation allowed —
 // unlike the one-word clue/guess fields). Strips control characters.
@@ -406,6 +407,7 @@ export class ImposterQUi extends TableUi {
 
   buildOver(state) {
     const r = state.result || {};
+    celebrate(r.winners, this.api.me, 'imposterq');
     const box = el('div', 'tbl over imposter');
     const title = el('h2', 'tbl-title ' + (r.imposterWon ? 'lose' : 'win'));
     title.textContent = r.imposterWon

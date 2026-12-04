@@ -3,6 +3,7 @@
 // Blocks/players are plain DOM divs on a percentage-positioned board, so the
 // board scales with the window and player circles glide via CSS transitions.
 import { el } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 // WASD (plus arrows as a courtesy) — exactly what the round needs, nothing more.
 const KEY_DIRS = {
@@ -234,6 +235,7 @@ export class BomberUi {
   buildOver(state) {
     const box = el('div', 'bomber over');
     const result = state.result || { standings: [], winners: [], draw: false };
+    celebrate(result.winners, this.api.me, 'bomber');
     const winnerNames = result.winners.map((id) => this.api.nameOf(id)).filter(Boolean);
     let title;
     let titleCls = '';

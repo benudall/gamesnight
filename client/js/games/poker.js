@@ -4,6 +4,7 @@
 import {
   el, cardEl, resultBadge, selectControl, numberControl, settingsScreen, standingsList, TableUi,
 } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 const STREET_LABEL = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
@@ -294,6 +295,7 @@ export class PokerUi extends TableUi {
   buildOver(state) {
     const box = el('div', 'tbl over');
     const lookups = this.lookups();
+    celebrate(state.winners, this.api.me, 'poker');
     const winnerNames = (state.winners || []).map((id) => lookups.nameOf(id)).filter(Boolean);
     let title;
     if (!state.winners?.length) title = '💀 Everyone busted — the house wins';

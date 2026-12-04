@@ -3,6 +3,7 @@
 // results with everyone's word lists. The client only ever sends tile paths —
 // the server reads the word off the grid itself.
 import { el, standingsList } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 const SIZE = 4;
 
@@ -167,6 +168,7 @@ export class BoggleUi {
 
   buildOver(state) {
     const result = state.result || { entries: [], winners: [] };
+    celebrate(result.winners, this.api.me, 'boggle');
     const win = result.winners.includes(this.api.me);
     const box = el('div', 'boggle over');
     const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');

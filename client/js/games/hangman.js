@@ -1,6 +1,7 @@
 // Hangman client UI. Renders the per-player view sent by the server
 // (client never knows the secret word unless the server says so).
 import { el, letterGrid, wordDisplay, filterWordInput } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -124,6 +125,7 @@ export class HangmanUi {
 
   buildOver(state) {
     const win = state.result?.win;
+    celebrate(state.result?.winners, this.api.me, 'hangman');
     const box = el('div', 'hangman over');
     box.appendChild(el('h2', 'hm-title ' + (win ? 'win' : 'lose'), win ? '🎉 Guessed it!' : '💀 Out of guesses'));
     box.appendChild(el('p', 'hm-sub', 'The word was:'));

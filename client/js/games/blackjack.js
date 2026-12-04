@@ -4,6 +4,7 @@
 import {
   el, cardEl, resultBadge, selectControl, numberControl, settingsScreen, standingsList, TableUi,
 } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 const BJ_RESULT = {
   win: ['win', 'WIN'],
@@ -278,6 +279,7 @@ export class BlackjackUi extends TableUi {
   buildOver(state) {
     const box = el('div', 'tbl over');
     const lookups = this.lookups();
+    celebrate(state.winners, this.api.me, 'blackjack');
     const winnerNames = (state.winners || []).map((id) => lookups.nameOf(id)).filter(Boolean);
     let title;
     if (!state.winners?.length) title = '💀 Everyone busted — the house wins';

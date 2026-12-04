@@ -10,6 +10,7 @@
 // runs. Every turn bumps `turnId`, which wipes the canvas for everyone.
 import { el, selectControl, settingsScreen, standingsList, wordDisplay } from './shared.js';
 import { PALETTE as COLORS } from '../palette.js';
+import { celebrate } from '../celebrate.js';
 
 const REF_WIDTH = 1000;
 const CANVAS_BG = '#ffffff';
@@ -155,6 +156,7 @@ export class ArticulateUi {
       this.state = state;
       this.root.textContent = '';
       const result = state.result || { entries: [], winners: [] };
+      celebrate(result.winners, this.api.me, 'articulate');
       const win = result.winners.includes(this.api.me);
       const names = result.winners.map((id) => this.api.nameOf(id) || '?').join(' & ');
       const box = el('div', 'articulate over');

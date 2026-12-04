@@ -4,6 +4,7 @@
 // role card, the clue submission, the clue reveal, the discussion/vote and
 // the caught-imposter's last-chance guess.
 import { el, pipsRow, selectControl, settingsScreen, filterWordInput, TableUi } from './shared.js';
+import { celebrate } from '../celebrate.js';
 
 export class ImposterUi extends TableUi {
   clueDraft = ''; // preserves in-progress typing across view re-renders
@@ -327,6 +328,7 @@ export class ImposterUi extends TableUi {
 
   buildOver(state) {
     const r = state.result || {};
+    celebrate(r.winners, this.api.me, 'imposter');
     const box = el('div', 'tbl over imposter');
     const title = el('h2', 'tbl-title ' + (r.imposterWon ? 'lose' : 'win'));
     title.textContent = r.imposterWon
