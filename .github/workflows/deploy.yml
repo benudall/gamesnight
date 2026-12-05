@@ -10,6 +10,8 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # Needed to delete stale "github-pages" artifacts left by earlier attempts.
+  actions: write
 
 # PR runs get their own group (refs/pull/…); pushes to main share one group so
 # a newer deploy cancels an older one — PR runs never cancel a live deploy.
@@ -39,8 +41,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # Re-running a failed run keeps the old "github-pages" artifact, and
+      # deploy-pages refuses to guess between duplicates ("Artifact count is
+      # 2"). Delete stale ones so every attempt — including re-runs — starts
+      # with at most one artifact.
+      - name: Remove stale Pages artifacts from earlier attempts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --paginate \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' \
+          | while read -r id; do
+              gh api --method DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+            done
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: client
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: deployment
