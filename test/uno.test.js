@@ -658,20 +658,43 @@ test('uno over WS: lobby lists it, settings sync, ready gate, hands stay private
     await waitForView(b, (v) => v.phase === 'play');
 
     // each player sees only their own cards; opponents are counts
+    // (a first-flip Draw Two leaves Ann holding 9, so >= 7)
     const aId = choice(a);
     const bId = choice(b);
-    assert.ok(Array.isArray(playState.hand) && playState.hand.length === 7);
+    assert.ok(Array.isArray(playState.hand) && playState.hand.length >= 7);
     assert.equal(typeof playState.players.find((p) => p.id === bId).cards, 'number', 'Bob is a count for Ann');
     const vb = lastView(b.messages);
-    assert.ok(Array.isArray(vb.hand) && vb.hand.length === 7);
+    assert.ok(Array.isArray(vb.hand) && vb.hand.length >= 7);
     assert.equal(typeof vb.players.find((p) => p.id === aId).cards, 'number', 'Ann is a count for Bob');
     const annJson = JSON.stringify(vb.players.find((p) => p.id === aId));
     assert.equal(/"[RYGB][0-9SRD]"/.test(annJson), false, 'no card codes cross the wire');
 
+    // The first flip can skip Ann (+2 / Skip / duel Reverse), hand her a
+    // Wild color pick, or start Bob — resolve whatever it dealt and step
+    // Bob aside (draw, then keep) until it's Ann's turn.
+    if (playState.awaitColor === aId) {
+      send(a, { t: 'gameAction', action: 'chooseColor', color: 'R' });
+      await waitForView(a, (v) => v.awaitColor === null);
+    }
+    for (let i = 0; i < 50 && lastView(a.messages).turn !== aId; i++) {
+      const vbo = lastView(b.messages);
+      if (vbo.turn !== bId) continue;
+      if (vbo.awaitColor === bId) {
+        send(b, { t: 'gameAction', action: 'chooseColor', color: 'R' });
+        await waitForView(b, (v) => v.awaitColor === null);
+      } else if (vbo.drawn) {
+        send(b, { t: 'gameAction', action: 'pass' });
+        await waitForView(b, (v) => v.turn !== bId);
+      } else {
+        send(b, { t: 'gameAction', action: 'draw' });
+        await waitForView(b, (v) => v.drawn !== null);
+      }
+    }
+
     // Ann plays her first playable card (or draws when nothing lands).
     const playable = (st, code) => code === 'W' || code === 'WF' ||
       code[0] === st.activeColor || (st.top && code.slice(1) === st.top.slice(1));
-    const before = playState;
+    const before = lastView(a.messages);
     const mine = before.hand.find((c) => playable(before, c));
     if (mine) {
       send(a, { t: 'gameAction', action: 'play', card: mine, ...(mine === 'W' || mine === 'WF' ? { color: 'R' } : {}) });
