@@ -135,10 +135,11 @@ test('re-hello re-delivers lobby state (before and after an aborted round)', asy
 
 // ---------- transport: host presence flicker must not depose a live host ----------
 
-const fakeChannel = (pids) => ({
-  presenceState: () => {
+// RTDB peer snapshot stand-in: rooms/<code>/peers is a map of clientId → {ts}.
+const fakePeersSnap = (pids) => ({
+  val: () => {
     const st = {};
-    for (const pid of pids) st[pid] = [{ peer_id: pid }];
+    for (const pid of pids) st[pid] = { ts: 1 };
     return st;
   },
 });
@@ -177,12 +178,12 @@ test('election: host presence flicker probes instead of deposing; live core re-l
   const net = electionNet(sent);
   try {
     // Host's presence vanishes → election begins, host pointer released.
-    net.onPresenceSync_(fakeChannel(['client-cara']));
+    net.onPeersSync_(fakePeersSnap(['client-cara']));
     assert.ok(net.election, 'election running');
     assert.equal(net.hostPeerId, null);
 
     // Presence returns (relay rebuilt) — a probe hello goes out immediately.
-    net.onPresenceSync_(fakeChannel(['client-host', 'client-cara']));
+    net.onPeersSync_(fakePeersSnap(['client-host', 'client-cara']));
     assert.ok(sent.some((m) => m.msg?.t === 'hello' && m.msg?.clientId === 'client-bob'), 'probe hello sent');
 
     // The live core answers with a welcome → re-lock, election dissolved.
@@ -199,8 +200,8 @@ test('election: dead core stays silent, then a successor is elected', async () =
   const sent = [];
   const net = electionNet(sent);
   try {
-    net.onPresenceSync_(fakeChannel(['client-cara'])); // host gone
-    net.onPresenceSync_(fakeChannel(['client-host', 'client-cara'])); // presence back (reload), core dead
+    net.onPeersSync_(fakePeersSnap(['client-cara'])); // host gone
+    net.onPeersSync_(fakePeersSnap(['client-host', 'client-cara'])); // presence back (reload), core dead
 
     // Probe 1 went out at presence-return; the budget allows two more.
     await wait(1600); // probe 2

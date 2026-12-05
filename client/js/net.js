@@ -1,7 +1,8 @@
-// Relay transport: game messages flow through a Supabase Realtime channel
-// keyed by the room code — NO WebRTC, no ICE, no TURN. Works in every
-// browser on every network (hardened Firefox, corporate Wi-Fi), because the
-// only network requirement is one HTTPS websocket to the relay.
+// Relay transport: game messages flow through a Firebase Realtime Database
+// (RTDB) tree keyed by the room code — NO WebRTC, no ICE, no TURN. Works in
+// every browser on every network (hardened Firefox, corporate Wi-Fi),
+// because the only network requirement is one HTTPS websocket to the
+// database.
 //
 // Topology: app-level star. The player who starts the room is the host and
 // owns all room state; joiners unicast actions to the host, the host
@@ -10,39 +11,60 @@
 //
 // Addressing: every player has a per-tab clientId (sessionStorage — two
 // tabs of one browser must never share an address; reloads keep it so
-// reconnect-reattach works). Broadcasts carry { from, to, msg }: to == null
-// means everyone; the host unicasts to individual joiners by id.
+// reconnect-reattach works). Messages carry { from, to, msg }: to == null
+// means everyone; the host unicasts to individual joiners by id. Delivery
+// is a per-peer INBOX (rooms/<code>/inbox/<peerId>): a send pushes to the
+// target's inbox, the recipient consumes and deletes each entry. A
+// broadcast is one write per recipient. Joiners therefore never download
+// each other's unicast traffic (RTDB bills data volume, not message count),
+// and inbox entries are deleted as they are handled, so nothing lingers.
 //
-// Membership: Supabase presence. The 'sync' event fires on subscribe (with
-// the CURRENT members — peers that joined before you do NOT produce 'join'
-// events) and on every membership change; the peer set is rebuilt from
-// presenceState() and diffed, which gives ~20 ms host-leave detection.
+// Membership: each peer writes rooms/<code>/peers/<clientId> and arms
+// onDisconnect().remove() on it — Firebase deletes the entry the moment the
+// socket dies. A value listener on `peers` fires once with the CURRENT
+// members (peers that joined before you do NOT produce leave events) and
+// then on every membership change; the peer set is diffed against the
+// previous one, which gives fast host-leave detection.
 //
 // Host hand-off: when the host peer disappears, the lowest-id live player is
 // elected and promotes its shadow copy of the room state (see shadow.js) to
 // a real HostCore. Everyone else switches their host to the adopter on its
 // `adopted` message.
 //
-// The room code is the whole address: both sides derive the same channel
-// name from it. No IP, no port, no server anywhere else.
+// The room code is the whole address: both sides derive the same RTDB
+// subtree from it. No IP, no port, no server anywhere else.
 
 import './compat.js'; // polyfills for older browsers (must load before the vendor bundle)
 import { newRoomCode, normalizeCode } from './invite.js';
 import { pickHost } from './shadow.js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { FIREBASE_CONFIG } from './config.js';
 
 // Diagnostics — browser console only (keeps node:test TAP output clean).
 // Bump when transport internals change: a stale cached module shows the old
 // number in the console.
-const TRANSPORT_VERSION = 9; // relay-only transport, per-tab clientId, presence-sync membership
+const TRANSPORT_VERSION = 10; // RTDB relay: per-peer inboxes, onDisconnect presence
 const logInfo = (...args) => { if (globalThis.window) console.info('[gamesnight]', ...args); };
 
-const RELAY_CHANNEL = (code) => `gn:${code}`;
 const READY_TIMEOUT_MS = 6000;      // relay subscription must confirm within 6 s (+4 s grace)
 const HELLO_TIMEOUT_MS = 8000;      // welcome must arrive within 8 s
 const LIVENESS_TIMEOUT_MS = 20_000; // silent host for 20 s → force rejoin
 const MAX_REJOIN_ATTEMPTS = 6;
 const PING_INTERVAL_MS = 5000;
+
+// Lazy Firebase bootstrap: one app + database per tab, created on first use.
+let dbPromise = null;
+async function db_() {
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const appMod = await import('./vendor/firebase-app-13.4.0.mjs');
+      const dbMod = await import('./vendor/firebase-database-13.4.0.mjs');
+      const app = appMod.initializeApp(FIREBASE_CONFIG);
+      return { mod: dbMod, db: dbMod.getDatabase(app, FIREBASE_CONFIG.databaseURL) };
+    })();
+    dbPromise.catch(() => { dbPromise = null; }); // allow a retry after a failed load
+  }
+  return dbPromise;
+}
 
 export class Net {
   constructor({ onMessage, onStatus, onHosted, shadow }) {
@@ -59,8 +81,12 @@ export class Net {
     this.attempts = 0;
     this.timers = [];
     this.election = null;     // { failed: Set<playerId>, timer? } while electing
-    this.relayClient = null;
-    this.relayChannel = null;
+    this.mod = null;          // firebase-database module bundle
+    this.db = null;           // the RTDB database instance
+    this.peersRef_ = null;    // rooms/<code>/peers
+    this.inboxRef_ = null;    // rooms/<code>/inbox/<myPeerId>
+    this.unsubscribers = [];  // detach relay listeners on teardown
+    this.inboxReady_ = false; // gate: ignore stale inbox entries during setup
     this.myPeerId = null;     // our address on the channel (== clientId)
     this.pendingPings = new Map();
     this.relayLastCursor = 0; // relay quota: cursor stream throttled to 10 Hz
@@ -138,43 +164,55 @@ export class Net {
   // ---------- relay channel ----------
 
   async openRelay_(code) {
-    const mod = await import('./vendor/supabase-js-2.119.0.mjs');
-    this.relayClient = mod.createClient(SUPABASE_URL, SUPABASE_KEY);
-    const channel = this.relayClient.channel(RELAY_CHANNEL(code), {
-      config: { broadcast: { self: false }, presence: { key: this.myPeerId } },
+    const { mod, db } = await db_();
+    this.mod = mod;
+    this.db = db;
+    this.peersRef_ = mod.ref(db, `rooms/${code}/peers`);
+    this.inboxRef_ = mod.ref(db, `rooms/${code}/inbox/${this.myPeerId}`);
+    this.inboxReady_ = false;
+
+    // Membership: the first `value` event carries the CURRENT peer set
+    const onPeers = mod.onValue(this.peersRef_, (snap) => this.onPeersSync_(snap));
+    const onMsg = mod.onChildAdded(this.inboxRef_, (snap) => this.onInboxChild_(snap));
+    this.unsubscribers.push(() => {
+      mod.off(this.peersRef_, 'value', onPeers);
+      mod.off(this.inboxRef_, 'child_added', onMsg);
     });
-    this.relayChannel = channel;
-    channel.on('broadcast', { event: 'm' }, ({ payload }) => {
-      this.onData_(payload.msg, payload.from, payload.to ?? null);
-    });
-    channel.on('presence', { event: 'sync' }, () => this.onPresenceSync_(channel));
-    const subscribed = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('relay subscribe timeout')), READY_TIMEOUT_MS + 4000);
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
+
+    // Treat the relay as ready once the socket is up; then arm disconnect
+    // cleanup BEFORE publishing our presence entry (a crash between the two
+    // must not leave a ghost peer), and clear any stale inbox leftovers from
+    // an unclean previous session (events from that window are gated off).
+    await this.waitConnected_(mod, db);
+    await mod.onDisconnect(mod.ref(db, `rooms/${code}/peers/${this.myPeerId}`)).remove();
+    await mod.onDisconnect(this.inboxRef_).remove();
+    await mod.remove(this.inboxRef_);
+    this.inboxReady_ = true;
+    await mod.set(mod.ref(db, `rooms/${code}/peers/${this.myPeerId}`), { ts: Date.now() });
+  }
+
+  waitConnected_(mod, db) {
+    return new Promise((resolve, reject) => {
+      const ref = mod.ref(db, '.info/connected');
+      const timer = setTimeout(() => {
+        mod.off(ref, 'value', handler);
+        reject(new Error('relay connect timeout'));
+      }, READY_TIMEOUT_MS + 4000);
+      const handler = mod.onValue(ref, (snap) => {
+        if (snap.val() === true) {
           clearTimeout(timer);
+          mod.off(ref, 'value', handler);
           resolve();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          clearTimeout(timer);
-          reject(new Error('relay ' + status));
         }
       });
     });
-    await subscribed;
-    channel.track({ peer_id: this.myPeerId });
   }
 
-  // Rebuild livePeers from the presence state and diff against the previous
-  // set: disappearing peers left; a departed host triggers the election.
-  onPresenceSync_(channel) {
-    const state = channel.presenceState();
-    const ids = new Set();
-    for (const key of Object.keys(state)) {
-      for (const p of state[key] ?? []) {
-        const pid = p.peer_id ?? p.payload?.peer_id;
-        if (pid && pid !== this.myPeerId) ids.add(pid);
-      }
-    }
+  // Diff the current peer set against the previous one: disappearing peers
+  // left; a departed host triggers the election.
+  onPeersSync_(snap) {
+    const val = snap.val() || {};
+    const ids = new Set(Object.keys(val).filter((pid) => pid && pid !== this.myPeerId));
     for (const pid of [...this.livePeers]) {
       if (ids.has(pid)) continue;
       this.livePeers.delete(pid);
@@ -196,9 +234,25 @@ export class Net {
     }
   }
 
+  onInboxChild_(snap) {
+    const val = snap.val() ?? {};
+    this.mod?.remove(snap.ref).catch?.(() => {}); // consume: never replayed
+    if (!this.inboxReady_) return; // stale traffic from a previous session
+    this.onData_(val.msg, val.from, val.to ?? null);
+  }
+
   relaySend({ to, msg }) {
     try {
-      this.relayChannel?.send({ type: 'broadcast', event: 'm', payload: { from: this.myPeerId, to: to ?? null, msg } }).catch?.(() => {});
+      const mod = this.mod;
+      if (!mod) return;
+      const payload = { from: this.myPeerId, to: to ?? null, msg };
+      if (to) {
+        mod.push(mod.ref(this.db, `rooms/${this.code}/inbox/${to}`), payload).catch?.(() => {});
+      } else {
+        for (const pid of this.livePeers) {
+          mod.push(mod.ref(this.db, `rooms/${this.code}/inbox/${pid}`), payload).catch?.(() => {});
+        }
+      }
     } catch {}
   }
 
@@ -474,23 +528,24 @@ export class Net {
   }
 
   teardownAll_() {
-    const ch = this.relayChannel;
-    const cl = this.relayClient;
-    this.relayChannel = null;
-    this.relayClient = null;
-    this.core = null;
-    if (!cl) return;
-    // supabase RealtimeChannel has no leave() — the old call threw and was
-    // swallowed here, so the channel stayed subscribed and its presence entry
-    // stayed live forever. Ghost members never triggered host hand-off
-    // elections, kept delivering broadcasts to closed sessions (duplicate
-    // messages) and made the host swallow a returning client's hello as a
-    // duplicate — leave + rejoin then stranded the player on "Connecting…".
-    if (ch) {
-      try { ch.untrack?.(); } catch {}
-      try { cl.removeChannel(ch)?.catch?.(() => {}); } catch {}
+    for (const fn of this.unsubscribers) {
+      try { fn(); } catch {}
     }
-    try { cl.realtime?.disconnect?.(); } catch {}
+    this.unsubscribers = [];
+    this.inboxReady_ = false;
+    const mod = this.mod;
+    if (mod && this.db && this.code) {
+      const peerRef = mod.ref(this.db, `rooms/${this.code}/peers/${this.myPeerId}`);
+      try { mod.onDisconnect(peerRef).cancel?.().catch?.(() => {}); } catch {}
+      try { mod.onDisconnect(this.inboxRef_)?.cancel?.().catch?.(() => {}); } catch {}
+      try { mod.remove(peerRef).catch?.(() => {}); } catch {}
+      try { mod.remove(this.inboxRef_).catch?.(() => {}); } catch {}
+    }
+    this.peersRef_ = null;
+    this.inboxRef_ = null;
+    this.mod = null;
+    this.db = null;
+    this.core = null;
   }
 
   status_(state, delay, message) {

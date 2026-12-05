@@ -2,11 +2,11 @@
 
 Multiplayer party-games platform (Jackbox / Codenames inspired).
 
-**No server to run: no sign-up, no port forwarding.** One player opens a room in their browser tab and shares a short room code; everyone else joins with just that code. The room state (roster, votes, game sessions) lives in the host's tab — peers never connect directly. **All game traffic flows through a Supabase Realtime channel keyed by the room code** (relay transport in `client/js/net.js`, keys in `client/js/config.js`) — no WebRTC, no ICE, no TURN, works in every browser on every network. The host tab is still the authority: it validates, rate-limits and relays everything. Free tier: 2M messages/month — a games night costs a few hundred thousand with cursors throttled to 10 Hz; heavy Free Draw sessions use more. 
+**No server to run: no sign-up, no port forwarding.** One player opens a room in their browser tab and shares a short room code; everyone else joins with just that code. The room state (roster, votes, game sessions) lives in the host's tab — peers never connect directly. **All game traffic flows through a Firebase Realtime Database tree keyed by the room code** (relay transport in `client/js/net.js`, keys in `client/js/config.js`) — no WebRTC, no ICE, no TURN, works in every browser on every network. The host tab is still the authority: it validates, rate-limits and relays everything. Free tier bills data volume, not messages: 10 GB/month download and 100 simultaneous connections — a games night uses a few tens of MB. 
 
 ```
 Player A (browser) ──┐
-Player B (browser) ──┼── Supabase Realtime relay
+Player B (browser) ──┼── Firebase Realtime Database relay
 Player C (browser) ──┘   (one HTTPS websocket per tab,
                           channel named after the room code)
                                   │
@@ -48,14 +48,14 @@ Open two tabs on http://localhost:8080 — host in one, join with the code in th
 ## Architecture
 
 - **`client/`** — static site (vanilla JS ES modules, no build), deployed to GitHub Pages.
-  - `js/net.js` — relay transport ([supabase-js](https://github.com/supabase/supabase-js) 2.119, vendored in `js/vendor/`): one Realtime channel per room code, membership via Supabase presence (~20 ms host-leave detection). App-level star topology: joiners unicast actions to the host, the host broadcasts state. Joiners identify the host as the peer that sent them `welcome`; reconnects re-`hello` and the host reattaches them by their per-tab client id (`sessionStorage` — survives reloads, not tab closes).
+  - `js/net.js` — relay transport ([firebase-js-sdk](https://github.com/firebase/firebase-js-sdk) 13.4, app + database ESM builds vendored in `js/vendor/`): one Realtime Database subtree per room code (`rooms/<code>/…`), per-peer inboxes for sends, membership via an `onDisconnect`-backed `peers` map (~fast host-leave detection). App-level star topology: joiners unicast actions to the host, the host broadcasts state. Joiners identify the host as the peer that sent them `welcome`; reconnects re-`hello` and the host reattaches them by their per-tab client id (`sessionStorage` — survives reloads, not tab closes).
   - `js/host/` — the room "server" running in the host's browser: `host.js` (message validation + rate limits + ping/eviction), `room.js` (roster, colors, chat history), `manager.js` (lobby/end/quit votes), `games/` (all 17 game engines — pure modules with no DOM or network dependencies), `data.js` (lazy-loads the Boggle dictionary and drawing word packs from `client/data/`, host-only).
   - `js/` — join-side UI: join/host screens, roster, chat, cursor layer, per-game UIs in `js/games/`.
 - **`client/data/`** — Boggle dictionary (~370k words) + skribbl word list; fetched only when hosting.
 - **`test/`** — node:test suite driving the host core through a loopback harness (fake peers with inboxes), covering joins, chat, rate limits, votes, reconnect identity reattachment, and every game session.
 - **`.github/workflows/deploy.yml`** — pushes `client/` to GitHub Pages.
 
-**Room code** — 6 random Crockford-base32 characters (`XXX-XXX`). It is the whole address: both sides derive the same relay channel name (`gn:<code>`) from it. Wrong code = joins an empty room = "No room answered that code" after 8 s.
+**Room code** — 6 random Crockford-base32 characters (`XXX-XXX`). It is the whole address: both sides derive the same RTDB subtree (`rooms/<code>/…`) from it. Wrong code = joins an empty room = "No room answered that code" after 8 s.
 
 **Failure modes**
 
@@ -120,7 +120,7 @@ Turn indicator and role badges in the player list are driven by the game state's
 - The room code is a capability token: anyone holding it can join while the host's tab is open. Share it privately.
 - **No IP is ever exposed** — the room code contains no addresses, and the relay is reached by hostname.
 - All client input is validated and rate-limited by the host core before it is relayed; rendering is `textContent`-only. Caveat: the host's browser is the only authority, and the room code plus the public key are all a technically savvy player needs to inject protocol messages into the relay channel directly. Play with people you invited.
-- Room traffic flows through Supabase Realtime channels named after unguessable room codes; the publishable key is public by design and grants access only to those channels.
+- Room traffic flows through a Firebase Realtime Database namespaced by unguessable room codes (`rooms/<code>/…`); the web API key is public by design and security rules only ever expose those subtrees.
 - Nothing is persisted anywhere except each browser's own localStorage (name, color, last code) and sessionStorage (per-tab client id).
 
 ## Docs
