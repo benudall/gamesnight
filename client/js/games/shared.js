@@ -105,11 +105,30 @@ export function numberControl({ value, min, max, step, onChange }) {
 }
 
 // The "configure the table, then everyone readies up" screen.
-// rows: [{ label, control }]; ready: { ids, players, amReady, onToggle, lookups }.
-export function settingsScreen({ title, subtitle, rows, ready }) {
+// rows: [{ label, control }]; notes: optional how-to-play lines rendered
+// between the subtitle and the settings grid; ready: { ids, players, amReady, onToggle, lookups }.
+export function settingsScreen({ title, subtitle, rows, ready, notes }) {
   const box = el('div', 'tbl settings');
   box.appendChild(el('h2', 'tbl-title', title));
   box.appendChild(el('p', 'tbl-sub', subtitle));
+  if (notes?.length) {
+    const wrap = el('div', 'tbl-notes');
+    for (const note of notes) {
+      if (typeof note === 'string') {
+        wrap.appendChild(el('p', 'tbl-note', note));
+        continue;
+      }
+      // { title, text } — title on its own line, then each sentence of the
+      // description on its own line.
+      const p = el('p', 'tbl-note');
+      p.appendChild(el('span', 'tbl-note-title', note.title));
+      for (const sentence of note.text.split(/(?<=[.!?])\s+/).filter(Boolean)) {
+        p.appendChild(el('span', 'tbl-note-line', sentence));
+      }
+      wrap.appendChild(p);
+    }
+    box.appendChild(wrap);
+  }
   const grid = el('div', 'tbl-settings-grid');
   for (const { label, control } of rows) {
     const r = el('div', 'tbl-setting');

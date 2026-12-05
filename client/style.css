@@ -1097,3 +1097,53 @@ button.im-clue { font: inherit; cursor: pointer; width: auto; }
 .imq-answer { color: var(--muted); font-size: 13.5px; font-weight: 600; }
 .im-q-on-spot { margin: 4px auto 0; color: var(--accent); font-size: 17px; font-weight: 800; text-align: center; max-width: 520px; }
 .sf-suspect:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---------- dobble ---------- */
+.dbl-event { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; margin: 0; }
+.dbl-event.warn { color: var(--danger); }
+.dbl-table { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
+.dbl-center-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+.dbl-card {
+  position: relative; width: min(300px, 58vw); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #e8e6df);
+  container-type: inline-size;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.dbl-card.small { width: 128px; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3); }
+.dbl-card.locked { opacity: 0.55; }
+.dbl-sym, .dbl-static {
+  /* Fitted square box; overrides the global button rule (width:100% +
+     margin-top). Buttons and spans render identically. --fx/--dx/--dy come
+     from canvas ink measurements (see measureGlyphFit): the glyph is scaled
+     so its ink fills the box and translated so the ink center sits exactly
+     on the layout point — no emoji-metric drift, no spill. */
+  position: absolute; display: grid; place-items: center;
+  width: calc(var(--sz, 10) * 1cqw); height: calc(var(--sz, 10) * 1cqw);
+  margin: 0; padding: 0; border: none; background: none;
+  font-size: calc(var(--sz, 10) * var(--fx, 0.78) * 1cqw); line-height: 1;
+  border-radius: 14%; cursor: default; font-family: inherit;
+  transform: translate(calc(-50% + var(--dx, 0) * 1cqw), calc(-50% + var(--dy, 0) * 1cqw)) rotate(var(--tilt, 0deg));
+}
+.dbl-card.pick .dbl-sym:hover:not(:disabled) { background: rgba(255, 214, 90, 0.45); }
+button.dbl-sym { cursor: pointer; }
+.dbl-row { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; width: 100%; }
+.dbl-seat { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dbl-who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.dbl-hand { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; }
+.dbl-potato { display: flex; flex-direction: column; gap: 14px; width: 100%; align-items: center; }
+.dbl-potato .dbl-seat { width: 100%; max-width: 720px; }
+.dbl-potato .dbl-hand {
+  /* Fixed-height hand rows: no wrap (overflow scrolls sideways) and the card
+     height is reserved even when the hand is empty, so claims moving piles
+     between players never resize a band — nothing jumps. */
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-height: min(300px, 58vw);
+}
+.dbl-badge { font-size: 12px; color: var(--muted); }
+
+/* settings-screen how-to-play notes (dobble) */
+.tbl-notes { display: flex; flex-direction: column; gap: 4px; margin-bottom: 2px; }
+.tbl-note-title { display: block; font-weight: 700; }
+.tbl-note-line { display: block; }
