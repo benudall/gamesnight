@@ -23,7 +23,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -37,10 +37,11 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      # URL comes from whichever deploy attempt succeeds.
+      url: ${{ steps.deploy-1.outputs.page_url || steps.deploy-2.outputs.page_url || steps.deploy-3.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
       # Re-running a failed run keeps the old "github-pages" artifact, and
       # deploy-pages refuses to guess between duplicates ("Artifact count is
       # 2"). Delete stale ones so every attempt — including re-runs — starts
@@ -57,5 +58,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: client
+      # GitHub Pages deployments fail intermittently server-side
+      # ("Deployment failed, try again later", often seconds in — see the
+      # recurring githubstatus incidents). The service recovers on its own,
+      # so retry twice with backoff before failing the job. Each attempt
+      # creates a fresh deployment; abandoned ones are harmless.
       - uses: actions/deploy-pages@v5
-        id: deployment
+        id: deploy-1
+        continue-on-error: true
+      - name: Wait before deploy retry 2
+        if: steps.deploy-1.outcome == 'failure'
+        run: sleep 60
+      - uses: actions/deploy-pages@v5
+        id: deploy-2
+        if: steps.deploy-1.outcome == 'failure'
+        continue-on-error: true
+      - name: Wait before deploy retry 3
+        if: steps.deploy-2.outcome == 'failure'
+        run: sleep 120
+      - uses: actions/deploy-pages@v5
+        id: deploy-3
+        if: steps.deploy-2.outcome == 'failure'
