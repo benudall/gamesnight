@@ -212,14 +212,15 @@ export class Net {
   relayPing_(peerId) {
     return new Promise((resolve, reject) => {
       const ts = Date.now() + ':' + Math.random().toString(36).slice(2, 6);
+      const start = Date.now();
       const timer = setTimeout(() => {
         this.pendingPings.delete(ts);
         reject(new Error('ping timeout'));
       }, 3000);
-      this.pendingPings.set(ts, (ms) => {
-        clearTimeout(timer);
-        resolve(ms);
-      });
+      // The key must stay unique (a tick pings every peer in the same
+      // millisecond) but is NOT a number — measure elapsed time from the
+      // stored start, never by parsing the key.
+      this.pendingPings.set(ts, { start, resolve });
       this.relaySend({ to: peerId, msg: { t: '__ping', ts } });
     });
   }
@@ -233,10 +234,10 @@ export class Net {
       return;
     }
     if (data && data.t === '__pong') {
-      const resolve = this.pendingPings?.get(data.ts);
-      if (resolve) {
+      const entry = this.pendingPings?.get(data.ts);
+      if (entry) {
         this.pendingPings.delete(data.ts);
-        resolve(Date.now() - data.ts);
+        entry.resolve(Date.now() - entry.start);
       }
       return;
     }
