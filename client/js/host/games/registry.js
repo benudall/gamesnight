@@ -16,8 +16,9 @@ import * as gridrush from './gridrush.js';
 import * as freedraw from './freedraw.js';
 import * as articulate from './articulate.js';
 import * as dobble from './dobble.js';
+import * as scattergories from './scattergories.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 

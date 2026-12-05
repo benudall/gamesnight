@@ -15,6 +15,7 @@ import { GridRushUi } from './gridrush.js';
 import { FreeDrawUi } from './freedraw.js';
 import { ArticulateUi } from './articulate.js';
 import { DobbleUi } from './dobble.js';
+import { ScattergoriesUi } from './scattergories.js';
 
 export const GAME_UIS = {
   hangman: HangmanUi,
@@ -32,4 +33,5 @@ export const GAME_UIS = {
   freedraw: FreeDrawUi,
   articulate: ArticulateUi,
   dobble: DobbleUi,
+  scattergories: ScattergoriesUi,
 };

@@ -102,6 +102,11 @@ export class ReadyGate {
     this.ready.delete(id);
   }
 
+  // Reset the gate entirely (a new round's gate starts empty).
+  clear() {
+    this.ready.clear();
+  }
+
   isReady(id) {
     return this.ready.has(id);
   }

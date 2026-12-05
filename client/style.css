@@ -409,6 +409,52 @@ button:hover { filter: brightness(1.08); }
 .bg-result-words { display: flex; flex-wrap: wrap; gap: 5px; }
 .bg-hint { margin: 16px 0 0; font-size: 12.5px; color: #5b6474; }
 
+/* ---------- scattergories (reuses boggle's bg-* + table's tbl-* styles) ---------- */
+.scattergories { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; align-items: center; padding-top: 2vh; }
+.scattergories.roundend, .scattergories.over { padding-top: 4vh; text-align: center; }
+.sc-letter-card {
+  display: flex; align-items: center; gap: 16px; align-self: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 20px;
+}
+.sc-letter {
+  width: 64px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center;
+  font-size: 40px; font-weight: 800; background: var(--accent); color: #06281f; border-radius: 14px;
+}
+.sc-letter-info { display: flex; flex-direction: column; gap: 3px; text-align: left; }
+.sc-round { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.sc-letter-note { color: var(--muted); font-size: 13px; }
+.sc-rows { display: flex; flex-direction: column; gap: 8px; width: min(560px, 100%); }
+.sc-row { display: flex; align-items: center; gap: 10px; }
+.sc-row label { flex: 0 0 190px; font-size: 13.5px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-row input { flex: 1; min-width: 0; margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.5px; }
+.sc-submitted { display: flex; align-items: center; gap: 10px; justify-content: center; }
+.sc-pts { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.sc-kicker { color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.sc-table-wrap { width: min(860px, 100%); overflow-x: auto; }
+.sc-table { border-collapse: collapse; font-size: 13.5px; }
+.sc-table th, .sc-table td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+.sc-table th { background: var(--panel); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); white-space: nowrap; }
+.sc-table th .pip { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.sc-table td { overflow-wrap: anywhere; }
+.sc-cell { display: inline-flex; align-items: center; gap: 6px; }
+.sc-table td.cat { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.sc-table td button { display: block; width: auto; margin: 0; padding: 0; background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sc-table td button.sc-x {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%;
+  background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; line-height: 1;
+}
+.sc-table td button.sc-x:hover { filter: brightness(1.12); }
+.sc-table td.hit { color: #2ecc71; font-weight: 700; }
+.sc-table td.miss { color: var(--danger); font-weight: 700; }
+.sc-table td.miss.dup, .sc-table td.veto { text-decoration: line-through; }
+.sc-table td.miss.dup { opacity: 0.75; }
+.sc-table td.veto.mine { box-shadow: inset 0 0 0 2px rgba(255, 107, 107, 0.4); }
+.sc-table td.blank { color: #5b6474; }
+.scattergories.roundend .bg-results { margin-top: 4px; }
+.scattergories.roundend .tbl-standings { width: min(420px, 100%); }
+.scattergories .tbl-ready { margin-top: 2px; }
+
 /* ---------- shared table styles (blackjack & poker) ---------- */
 .tbl { max-width: 1020px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
 .tbl-head { display: flex; align-items: baseline; gap: 14px; }
