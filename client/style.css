@@ -1098,6 +1098,67 @@ button.im-clue { font: inherit; cursor: pointer; width: auto; }
 .im-q-on-spot { margin: 4px auto 0; color: var(--accent); font-size: 17px; font-weight: 800; text-align: center; max-width: 520px; }
 .sf-suspect:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* ---------- secret hitler (shares the card/suspect styles above) ---------- */
+.sh-board {
+  display: flex; flex-direction: column; gap: 8px; align-items: center;
+  width: 100%; max-width: 680px; margin: 0 auto; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+}
+.sh-track-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+.sh-track-label { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); width: 64px; text-align: right; flex: none; }
+.sh-track-label.liberal { color: rgba(6, 214, 160, 0.9); }
+.sh-track-label.fascist { color: rgba(230, 57, 70, 0.9); }
+.sh-track { display: flex; gap: 6px; flex: 1; }
+.sh-slot {
+  flex: 1; min-width: 0; height: 46px; border-radius: 9px;
+  border: 1px dashed #2a3040; display: flex; align-items: center; justify-content: center;
+  position: relative; color: #3a4356; font-size: 12px; font-weight: 800; overflow: hidden;
+}
+.sh-slot .sh-slot-label { font-size: 9.5px; color: #4a5368; text-align: center; padding: 2px; line-height: 1.25; }
+.sh-slot.filled.liberal { background: rgba(6, 214, 160, 0.85); border-color: transparent; color: #06281f; }
+.sh-slot.filled.fascist { background: rgba(230, 57, 70, 0.9); border-color: transparent; color: #2a0508; }
+.sh-meta { display: flex; align-items: center; gap: 12px; width: 100%; }
+.sh-tracker { display: flex; align-items: center; gap: 6px; flex: 1; }
+.sh-tracker-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #2a3040; }
+.sh-tracker-dot.filled { background: #ffd166; border-color: transparent; }
+.sh-piles { font-size: 12.5px; color: var(--muted); font-weight: 700; }
+.sh-placards { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.sh-placard {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
+  border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid #2a3040;
+}
+.sh-placard-label { font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.sh-placard-name { font-size: 13.5px; font-weight: 800; color: #dfe6f0; }
+.sh-placard .pip { width: 11px; height: 11px; }
+.sh-tiles { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.sh-tile {
+  width: 120px; height: 78px; border-radius: 10px; font-size: 15px; font-weight: 900;
+  letter-spacing: 0.04em; cursor: pointer; border: 1px solid #2a3040; background: var(--panel); color: var(--text);
+}
+.sh-tile:disabled { cursor: default; }
+.sh-tile.liberal { border-color: rgba(6, 214, 160, 0.6); color: rgba(6, 214, 160, 0.95); }
+.sh-tile.liberal:hover:not(:disabled) { background: rgba(6, 214, 160, 0.14); }
+.sh-tile.fascist { border-color: rgba(230, 57, 70, 0.6); color: rgba(230, 57, 70, 0.95); }
+.sh-tile.fascist:hover:not(:disabled) { background: rgba(230, 57, 70, 0.14); }
+.sh-disabled-note { font-size: 10px; color: var(--muted); font-weight: 700; }
+/* Pick tones on target grids: green = nominate, red = execute. */
+.sh-pick-green { color: #35e0b2; font-weight: 800; }
+.sh-pick-red { color: #ff6b6b; font-weight: 800; }
+/* Inline note emphasis: green = nominate a Chancellor, red = Kill a player. */
+.sh-note-green { color: #35e0b2; font-weight: 800; }
+.sh-note-red { color: #ff6b6b; font-weight: 800; }
+/* The Liberal role card reads green (Fascist/Hitler stay red). */
+.sf-card-role.sh-role-liberal { color: #35e0b2; }
+/* Rich log lines: colored pips next to player names, Ja/Nein tokens tinted. */
+.sh-log-name { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #dfe6f0; white-space: nowrap; vertical-align: middle; }
+.sh-log-name .pip { width: 9px; height: 9px; }
+.sh-log-ja { color: #35e0b2; font-weight: 800; }
+.sh-log-nein { color: #ff6b6b; font-weight: 800; }
+/* Ballots: neutral until cast — green would read as pre-selected. */
+.sh-vote-ja.selected { background: rgba(6, 214, 160, 0.18); border-color: var(--accent); box-shadow: 0 0 0 3px rgba(6, 214, 160, 0.15); }
+.sh-vote-nein.selected { background: rgba(230, 57, 70, 0.18); border-color: rgba(230, 57, 70, 0.65); box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.12); }
+.sh-voted { justify-content: center; }
+
 /* ---------- dobble ---------- */
 .dbl-event { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; margin: 0; }
 .dbl-event.warn { color: var(--danger); }

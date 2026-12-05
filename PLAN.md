@@ -34,7 +34,7 @@ Player C (browser, GitHub Pages) ──┘        (signaling: public nostr relay
 | `host.js` | `startHost()` — loads game data, creates the room, validates + rate-limits every message (same switch as the old server), pings peers every 5 s, evicts dead ones after 3 missed pings |
 | `room.js` | players map, palette colors, chat history, clientId reattach, broadcast |
 | `manager.js` | GameManager: lobby votes → game session, end/quit votes, per-player views |
-| `games/*.js` | the 13 game engines — unchanged pure modules (only `boggle`/`articulate` now get word lists from `data.js` instead of `fs`) |
+| `games/*.js` | the 15 game engines — unchanged pure modules (only `boggle`/`articulate` now get word lists from `data.js` instead of `fs`) |
 | `data.js` | lazy-fetches `client/data/dictionary.txt` (~370 kB gzipped) + draw words; host-only, awaited before the room opens |
 
 The **host player is a player like any other**: their outbound "socket" is a loopback into the local message handler, so `main.js` is identical for host and joiners — the host UI just also gets the room-code chip and the Host button.

@@ -13,7 +13,8 @@ test('sweep: leave+rejoin keeps every game live', async (t) => {
       const s = await makeRoom();
       try {
         const clients = [];
-        for (const [i, nm] of ['Ann', 'Bob', 'Cara', 'Dan'].entries()) {
+        // Five players: every game's minimum (Secret Hitler needs five).
+        for (const [i, nm] of ['Ann', 'Bob', 'Cara', 'Dan', 'Eve'].entries()) {
           clients.push(await join(s, nm, `client-${gameId}-${i}000000`));
         }
         for (const c of clients) send(c, { t: 'voteGame', gameId });
