@@ -250,6 +250,7 @@ class HostCore {
         if (x === null || y === null) return;
         if (!player.cursorBucket.tryTake(Date.now())) return;
         this.room.broadcast({ t: 'cursors', moves: [{ id: player.id, x, y }] }, { except: player });
+        this.games.onCursor(player.id, x, y); // cursor-driven games read the stream here
         return;
       }
       case 'chat': {

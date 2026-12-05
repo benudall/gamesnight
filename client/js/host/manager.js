@@ -10,7 +10,8 @@ import { GAMES, gameMetas } from './games/registry.js';
 
 // Session contract (see games/hangman.js for the reference implementation):
 //   create(ctx) -> { start(), action(player, msg), view(playerId),
-//                    playerJoined(player), playerLeft(id) }
+//                    playerJoined(player), playerLeft(id),
+//                    cursor?(id, x, y) — optional pointer stream (dodgeball) }
 //   ctx = {
 //     players(): current roster snapshot [{ id, name, color }],
 //     sendTo(id, obj): direct message to one player,
@@ -208,6 +209,13 @@ export class GameManager {
     if (this.room.count > 0 && this.quitVotes.size >= this.room.count) {
       this.abortGame('Quit vote passed — back to the lobby.');
     }
+  }
+
+  // Pointer stream from the host's cursor relay, forwarded to cursor-driven
+  // sessions (dodgeball). Never triggers a view resend — those games push
+  // views from their own tick.
+  onCursor(id, x, y) {
+    if (this.phase === 'game' && this.session?.cursor) this.session.cursor(id, x, y);
   }
 
   // Game-specific message from a player, forwarded to the active session.

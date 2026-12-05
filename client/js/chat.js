@@ -141,7 +141,7 @@ export class ChatUi {
     this.entries = [];
     this.log.textContent = '';
     this.clearPendingImage();
-    for (const e of entries) this.append(e);
+    for (const e of entries ?? []) this.append(e);
   }
 
   clear() {

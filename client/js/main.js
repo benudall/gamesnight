@@ -43,7 +43,11 @@ const shadow = new HostShadow();
 
 const cursors = new CursorLayer($('cursor-layer'));
 attachCursorSender(board, (msg) => net.send(msg), cursors, () =>
-  !cursorLayer.classList.contains('hidden'),
+  // Dodgeball keeps the pointer stream flowing during the game — the cursor
+  // IS the input — even though the raw cursor layer stays hidden there. Its
+  // coordinates are normalized against the game court, not the app board.
+  !cursorLayer.classList.contains('hidden') || activeGame?.id === 'dodgeball',
+  () => (activeGame?.id === 'dodgeball' ? document.querySelector('.dodge-board') : null),
 );
 
 // Last known pointer position: lets us place our own cursor instantly when the
@@ -60,7 +64,8 @@ const chat = new ChatUi({
   onSend: (text, image) => net.send({ t: 'chat', text, image }),
 });
 
-const net = new Net({ onMessage, onStatus, onHosted, shadow });
+const net = new Net({ onMessage, onStatus, onHosted, shadow });
+
 
 // ---------- lobby & game views ----------
 

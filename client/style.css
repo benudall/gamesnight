@@ -1288,3 +1288,66 @@ button.dbl-sym { cursor: pointer; }
 .ld-reveal-count { color: #dfe6f0; font-size: 15px; }
 .ld-liar { border-color: rgba(230, 57, 70, 0.65) !important; color: #ff6b6b !important; }
 .ld-liar:hover:not(:disabled) { border-color: var(--danger) !important; }
+
+/* ---------- Dodgeball ---------- */
+
+.dodge-board { cursor: crosshair; }
+.dodge-half { position: absolute; top: 0; bottom: 0; width: 50%; }
+.dodge-half.left { left: 0; background: rgba(6, 214, 160, 0.05); }
+.dodge-half.right { right: 0; background: rgba(255, 107, 107, 0.05); }
+.dodge-line {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.35) 0 10px, transparent 10px 20px);
+}
+/* Display = hitbox: the avatar dot is exactly 2*AVATAR_R wide (5% of the
+   court's 14 units) and the ball exactly 2*BALL_R (4%), both centered on the
+   simulated position, so what you see touching is what collides. */
+.dodge-avatar {
+  position: absolute; z-index: 3; transform: translate(-50%, -50%);
+  width: 5%; aspect-ratio: 1;
+  transition: left 100ms linear, top 100ms linear; pointer-events: none;
+}
+.dodge-avatar.self { transition: none; }
+.dodge-avatar.out { opacity: 0; }
+.dodge-dot {
+  display: block; width: 100%; height: 100%; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.55);
+  position: relative;
+}
+.dodge-avatar.carrying .dodge-dot::after {
+  content: ''; position: absolute; top: -10%; right: -10%;
+  width: 45%; height: 45%; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd98a 0%, #f4a83b 60%, #b06f14 100%);
+  box-shadow: 0 0 8px rgba(244, 168, 59, 0.6);
+}
+.dodge-tag {
+  position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+  font-size: 10px; font-weight: 700; color: #fff; padding: 1px 5px;
+  border-radius: 7px; background: rgba(10, 14, 20, 0.72); white-space: nowrap;
+}
+.dodge-ball {
+  position: absolute; z-index: 4; width: 4%; aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd98a 0%, #f4a83b 60%, #b06f14 100%);
+  box-shadow: 0 0 12px rgba(244, 168, 59, 0.55), inset 0 2px 3px rgba(255, 255, 255, 0.35);
+  transition: left 100ms linear, top 100ms linear;
+}
+/* Dedicated keyframes: the shared gr-pulse/gr-rise animations set
+   `transform`, which would clobber the balls'/popups' translate(-50%,-50%)
+   centering and shift idle balls half a width right+down of their position. */
+.dodge-ball.idle { animation: dodge-pulse 0.9s ease-in-out infinite; }
+@keyframes dodge-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(0.9); }
+}
+.dodge-pop {
+  position: absolute; z-index: 5; transform: translate(-50%, -50%);
+  font-size: 34px; line-height: 1; pointer-events: none;
+  animation: dodge-rise 0.9s ease-out forwards;
+}
+@keyframes dodge-rise {
+  0% { transform: translate(-50%, -50%) translateY(0) scale(0.6); opacity: 0; }
+  15% { transform: translate(-50%, -50%) translateY(-10%) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -50%) translateY(-130%) scale(1); opacity: 0; }
+}

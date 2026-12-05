@@ -238,14 +238,27 @@ export class Net {
     const val = snap.val() ?? {};
     this.mod?.remove(snap.ref).catch?.(() => {}); // consume: never replayed
     if (!this.inboxReady_) return; // stale traffic from a previous session
-    this.onData_(val.msg, val.from, val.to ?? null);
+    // Messages travel as JSON strings: Firebase RTDB drops empty arrays and
+    // objects (they are indistinguishable from a missing key), which used to
+    // corrupt every payload that legitimately carried one — an empty chat
+    // history, a draw's empty winners list, an empty events buffer.
+    let msg = val.msg;
+    if (typeof msg === 'string') {
+      try {
+        msg = JSON.parse(msg);
+      } catch {
+        return; // undecodable — drop
+      }
+    }
+    this.onData_(msg, val.from, val.to ?? null);
   }
 
   relaySend({ to, msg }) {
     try {
       const mod = this.mod;
       if (!mod) return;
-      const payload = { from: this.myPeerId, to: to ?? null, msg };
+      // JSON-stringify the message (see onInboxChild_ for why).
+      const payload = { from: this.myPeerId, to: to ?? null, msg: JSON.stringify(msg) };
       if (to) {
         mod.push(mod.ref(this.db, `rooms/${this.code}/inbox/${to}`), payload).catch?.(() => {});
       } else {

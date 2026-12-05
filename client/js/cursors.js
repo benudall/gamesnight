@@ -117,14 +117,17 @@ export class CursorLayer {
 // `isActive` (optional) gates the network send — cursor messages stop while the
 // cursor layer is hidden (e.g. during games), so drawing traffic doesn't share
 // the channel with useless cursor spam.
-export function attachCursorSender(boardEl, send, layer = null, isActive = null) {
+// `rectEl` (optional) returns the element cursor coordinates are normalized
+// against — defaults to boardEl. Cursor-driven games (dodgeball) point it at
+// their court so the stream lands in game coordinates.
+export function attachCursorSender(boardEl, send, layer = null, isActive = null, rectEl = null) {
   let pending = null;
   let lastSent = 0;
   let lastX = -1;
   let lastY = -1;
 
   const normalize = (e) => {
-    const rect = boardEl.getBoundingClientRect();
+    const rect = ((rectEl && rectEl()) || boardEl).getBoundingClientRect();
     return [
       Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
       Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),

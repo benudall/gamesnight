@@ -18,8 +18,9 @@ import * as articulate from './articulate.js';
 import * as dobble from './dobble.js';
 import * as scattergories from './scattergories.js';
 import * as liarsdice from './liarsdice.js';
+import * as dodgeball from './dodgeball.js';
 
-const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories];
+const modules = [hangman, boggle, blackjack, poker, gofish, uno, liarsdice, bomber, mafia, imposter, imposterq, secrethitler, gridrush, freedraw, articulate, dobble, scattergories, dodgeball];
 
 export const GAMES = new Map(modules.map((m) => [m.meta.id, m]));
 
